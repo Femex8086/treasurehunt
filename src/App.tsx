@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useState, type FormEvent } from "react";
 import {
   Activity, ArrowRight, Award, Check, CheckCircle2, ChevronRight, Clock3,
   Compass, Cpu, Download, Flag, KeyRound, LockKeyhole, LogIn, MapPin,
@@ -195,7 +195,7 @@ function App() {
     window.setTimeout(() => setNotice((current) => current?.text === text ? null : current), 5200);
   };
 
-  const handleTeamLogin = async (event: React.FormEvent) => {
+  const handleTeamLogin = async (event: FormEvent) => {
     event.preventDefault();
     setBusy(true);
     try {
@@ -223,7 +223,7 @@ function App() {
     } finally { setBusy(false); }
   };
 
-  const handleSubmitAnswer = async (event: React.FormEvent) => {
+  const handleSubmitAnswer = async (event: FormEvent) => {
     event.preventDefault();
     if (!sessionToken || !answer.trim()) return;
     setBusy(true);
@@ -253,7 +253,7 @@ function App() {
     showNotice("info", "You have left the team session. Your saved progress remains on the server.");
   };
 
-  const handleAdminLogin = async (event: React.FormEvent) => {
+  const handleAdminLogin = async (event: FormEvent) => {
     event.preventDefault();
     if (!supabase) return showNotice("error", "Connect Supabase before using the admin panel.");
     setBusy(true);
@@ -324,7 +324,7 @@ function App() {
     } finally { setBusy(false); }
   };
 
-  const addCheckpoint = async (event: React.FormEvent) => {
+  const addCheckpoint = async (event: FormEvent) => {
     event.preventDefault();
     if (!checkpointName.trim() || !checkpointClue.trim()) return;
     setBusy(true);
