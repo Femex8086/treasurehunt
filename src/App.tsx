@@ -618,7 +618,7 @@ function App() {
                   <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">REGISTRATION MANAGEMENT</span><h2>Student import & team creation</h2></div><Upload size={20} /></div>
                     <p>Upload the CSV exported from the Computer Literacy Day registration portal. Each row is one registered student; the admin will pair two students to form a Treasure Hunt team.</p>
                     <div className="csv-spec"><b>Required student CSV headers</b><code>registration_id, full_name, mobile, department, year</code><button className="text-button" onClick={() => downloadCSV([{registration_id:"DIQ26-736EBE",full_name:"Student One",mobile:"9876543210",department:"Computer Science",year:"3rd Year"}], "digital-iq-student-import-template.csv")}><Download size={14} /> DOWNLOAD TEMPLATE</button></div>
-                    <div className="upload-zone"><Upload size={25} /><strong>{studentCsvFile ? studentCsvFile.name : "Choose student registration CSV"}</strong><small>CSV format · one row per registered student</small><label className="file-button">BROWSE FILE<input type="file" accept=".csv,text/csv" onChange={(e) => setStudentCsvFile(e.target.files?.[0] || null)} /></label></div>
+                    <div className="upload-zone"><Upload size={25} /><strong>{studentCsvFile ? studentCsvFile.name : "Choose student registration CSV"}</strong><small>CSV format · one row per registered student</small><label className="file-button">BROWSE FILE<input key={studentCsvFile ? studentCsvFile.name : "student-csv-empty"} type="file" accept=".csv,text/csv" onChange={(e) => setStudentCsvFile(e.target.files?.[0] || null)} /></label></div>
                     <button className="primary-button" onClick={() => void importStudents()} disabled={busy || !studentCsvFile}>IMPORT STUDENT REGISTRATIONS <ArrowRight size={15} /></button>
                     <div className="roster-counts"><span><b>{students.length}</b> imported students</span><span><b>{availableStudents.length}</b> not yet assigned</span><span><b>{teams.length}</b> teams created</span></div>
                     <div className="team-builder">
@@ -693,7 +693,7 @@ function StudentTable({ students }: { students: StudentRow[] }) {
 }
 
 function TeamTable({ teams, detailed = false }: { teams: TeamRow[]; detailed?: boolean }) {
-  if (!teams.length) return <div className="empty-small">No teams have been imported yet.</div>;
+  if (!teams.length) return <div className="empty-small">No teams have been created yet.</div>;
   return (
     <div className="table-scroll"><table className="team-table"><thead><tr><th>TEAM</th><th>STATUS</th><th>PROGRESS</th><th>TOTAL TIME</th>{detailed && <th>LEVEL TIMINGS</th>}</tr></thead><tbody>
       {teams.map((team) => <tr key={team.id}><td><b>{team.team_name}</b><small>IDs: {team.participant_1_registration_id || team.registration_id || "—"} & {team.participant_2_registration_id || "—"}</small><small>{team.participant_1_name || "Participant 1"} & {team.participant_2_name || "Participant 2"}</small></td><td><span className={`status-tag ${team.status === "completed" ? "done" : team.status === "in_progress" ? "running" : "waiting"}`}>{team.status || "registered"}</span></td><td>{team.current_level || 0} / {team.total_levels || 0}</td><td className="mono">{prettyTime(team.total_seconds)}</td>{detailed && <td><div className="level-times">{(team.levels || []).map((level) => <span key={level.level_number}>L{level.level_number}: {prettyTime(level.duration_seconds)}</span>)}</div></td>}</tr>)}
