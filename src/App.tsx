@@ -1,0 +1,584 @@
+import { useEffect, useMemo, useState } from "react";
+import {
+  Activity, ArrowRight, Award, Check, CheckCircle2, ChevronRight, Clock3,
+  Compass, Cpu, Download, Flag, KeyRound, LockKeyhole, LogIn, MapPin,
+  RefreshCw, ShieldCheck, Sparkles, Trophy, Upload, Users, WifiOff, X,
+} from "lucide-react";
+import { isSupabaseConfigured, supabase } from "./lib/supabase";
+
+type View = "home" | "leaderboard" | "admin";
+type TeamState = {
+  team_id?: string;
+  team_name?: string;
+  participant_1_name?: string;
+  participant_2_name?: string;
+  is_started?: boolean;
+  is_completed?: boolean;
+  current_level?: number;
+  total_levels?: number;
+  location_name?: string;
+  clue_text?: string;
+  level_started_at?: string | null;
+  started_at?: string | null;
+  completed_at?: string | null;
+  elapsed_seconds?: number | null;
+  game_enabled?: boolean;
+  message?: string;
+};
+type Leader = {
+  rank?: number;
+  team_id?: string;
+  team_name: string;
+  total_seconds: number;
+  completed_at?: string;
+};
+type TeamRow = {
+  id: string;
+  team_name: string;
+  participant_1_name?: string;
+  participant_2_name?: string;
+  status?: string;
+  current_level?: number;
+  total_levels?: number;
+  total_seconds?: number;
+  levels?: Array<{ level_number: number; location_name: string; duration_seconds?: number | null; completed_at?: string | null }>;
+};
+type Checkpoint = { id?: string; location_name: string; clue_text: string; is_start?: boolean; is_active?: boolean };
+
+function prettyTime(seconds?: number | null) {
+  if (seconds == null || !Number.isFinite(seconds)) return "—";
+  const s = Math.max(0, Math.floor(seconds));
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  const sec = s % 60;
+  return h > 0
+    ? `${String(h).padStart(2, "0")}:${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`
+    : `${String(m).padStart(2, "0")}:${String(sec).padStart(2, "0")}`;
+}
+
+function downloadCSV(rows: Array<Record<string, unknown>>, filename: string) {
+  if (!rows.length) return;
+  const headers = Object.keys(rows[0]);
+  const quote = (value: unknown) => {
+    const s = String(value ?? "");
+    return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
+  };
+  const csv = [headers.map(quote).join(","), ...rows.map((r) => headers.map((h) => quote(r[h])).join(","))].join("\n");
+  const blob = new Blob([csv], { type: "text/csv;charset=utf-8;" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = filename;
+  a.click();
+  URL.revokeObjectURL(url);
+}
+
+function parseCSV(text: string): string[][] {
+  const rows: string[][] = [];
+  let row: string[] = [];
+  let cell = "";
+  let quoted = false;
+  for (let i = 0; i < text.length; i += 1) {
+    const char = text[i];
+    if (char === '"' && quoted && text[i + 1] === '"') { cell += '"'; i += 1; }
+    else if (char === '"') quoted = !quoted;
+    else if (char === "," && !quoted) { row.push(cell.trim()); cell = ""; }
+    else if ((char === "\n" || char === "\r") && !quoted) {
+      if (char === "\r" && text[i + 1] === "\n") i += 1;
+      row.push(cell.trim());
+      if (row.some(Boolean)) rows.push(row);
+      row = []; cell = "";
+    } else cell += char;
+  }
+  row.push(cell.trim());
+  if (row.some(Boolean)) rows.push(row);
+  return rows;
+}
+
+function makeAccessCode() {
+  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+  const bytes = new Uint8Array(8);
+  crypto.getRandomValues(bytes);
+  return Array.from(bytes, (b) => chars[b % chars.length]).join("");
+}
+
+async function rpc<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+  if (!supabase) throw new Error("Supabase is not connected yet. Add your project URL and anon key.");
+  const { data, error } = await supabase.rpc(name, args);
+  if (error) throw error;
+  return data as T;
+}
+
+function App() {
+  const [view, setView] = useState<View>("home");
+  const [notice, setNotice] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [leaderboard, setLeaderboard] = useState<Leader[]>([]);
+  const [teamCode, setTeamCode] = useState("");
+  const [sessionToken, setSessionToken] = useState(() => sessionStorage.getItem("digital-iq-team-session") || "");
+  const [teamState, setTeamState] = useState<TeamState | null>(null);
+  const [answer, setAnswer] = useState("");
+  const [adminEmail, setAdminEmail] = useState("");
+  const [adminPassword, setAdminPassword] = useState("");
+  const [adminSignedIn, setAdminSignedIn] = useState(false);
+  const [adminTab, setAdminTab] = useState<"overview" | "teams" | "checkpoints" | "leaderboard" | "settings">("overview");
+  const [teams, setTeams] = useState<TeamRow[]>([]);
+  const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
+  const [gameEnabled, setGameEnabled] = useState(false);
+  const [leaderboardPublished, setLeaderboardPublished] = useState(true);
+  const [checkpointName, setCheckpointName] = useState("");
+  const [checkpointClue, setCheckpointClue] = useState("");
+  const [checkpointIsStart, setCheckpointIsStart] = useState(false);
+  const [csvFile, setCsvFile] = useState<File | null>(null);
+
+  const isAdminView = view === "admin";
+  const connected = isSupabaseConfigured && Boolean(supabase);
+
+  const refreshLeaderboard = async () => {
+    try {
+      const data = await rpc<Leader[]>("public_leaderboard");
+      setLeaderboard(Array.isArray(data) ? data : []);
+    } catch {
+      setLeaderboard([]);
+    }
+  };
+
+  const refreshTeamState = async (token: string) => {
+    const data = await rpc<TeamState>("team_get_state", { p_session_token: token });
+    setTeamState(data);
+  };
+
+  const refreshAdminData = async () => {
+    const [teamData, checkpointData, settings] = await Promise.all([
+      rpc<TeamRow[]>("admin_list_teams"),
+      rpc<Checkpoint[]>("admin_list_checkpoints"),
+      rpc<{ game_enabled?: boolean; leaderboard_published?: boolean }>("admin_get_settings"),
+    ]);
+    setTeams(Array.isArray(teamData) ? teamData : []);
+    setCheckpoints(Array.isArray(checkpointData) ? checkpointData : []);
+    setGameEnabled(Boolean(settings?.game_enabled));
+    setLeaderboardPublished(settings?.leaderboard_published !== false);
+    await refreshLeaderboard();
+  };
+
+  useEffect(() => {
+    void refreshLeaderboard();
+    if (sessionToken) {
+      void refreshTeamState(sessionToken).catch(() => {
+        sessionStorage.removeItem("digital-iq-team-session");
+        setSessionToken("");
+        setTeamState(null);
+      });
+    }
+    if (supabase) {
+      void supabase.auth.getSession().then(({ data }) => {
+        if (data.session) {
+          setAdminSignedIn(true);
+          void refreshAdminData().catch(() => undefined);
+        }
+      });
+    }
+    // The initial restore is intentionally run once when the app opens.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  useEffect(() => {
+    if (!connected) return;
+    const channel = supabase!.channel("public-leaderboard")
+      .on("postgres_changes", { event: "*", schema: "public", table: "teams" }, () => void refreshLeaderboard())
+      .subscribe();
+    return () => { void supabase!.removeChannel(channel); };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [connected]);
+
+  const showNotice = (type: "success" | "error" | "info", text: string) => {
+    setNotice({ type, text });
+    window.setTimeout(() => setNotice((current) => current?.text === text ? null : current), 5200);
+  };
+
+  const handleTeamLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      const result = await rpc<{ ok?: boolean; session_token?: string; state?: TeamState; message?: string }>("team_login", { p_code: teamCode.trim() });
+      if (!result?.ok || !result.session_token) throw new Error(result?.message || "That team code could not be verified.");
+      sessionStorage.setItem("digital-iq-team-session", result.session_token);
+      setSessionToken(result.session_token);
+      setTeamState(result.state || null);
+      setTeamCode("");
+      showNotice("success", "Team access verified. Your hunt is ready.");
+    } catch (error) {
+      showNotice("error", error instanceof Error ? error.message : "Unable to sign in.");
+    } finally { setBusy(false); }
+  };
+
+  const handleStart = async () => {
+    if (!sessionToken) return;
+    setBusy(true);
+    try {
+      const state = await rpc<TeamState>("team_start", { p_session_token: sessionToken });
+      setTeamState(state);
+      showNotice("success", "Hunt started. Your progress is saved automatically.");
+    } catch (error) {
+      showNotice("error", error instanceof Error ? error.message : "Could not start the hunt.");
+    } finally { setBusy(false); }
+  };
+
+  const handleSubmitAnswer = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!sessionToken || !answer.trim()) return;
+    setBusy(true);
+    try {
+      const result = await rpc<{ ok?: boolean; message?: string; state?: TeamState }>("team_submit_answer", {
+        p_session_token: sessionToken,
+        p_answer: answer.trim(),
+      });
+      if (!result?.ok) {
+        showNotice("error", result?.message || "That code is not correct. Try again.");
+      } else {
+        setTeamState(result.state || null);
+        setAnswer("");
+        showNotice("success", result.message || "Checkpoint completed. Next clue unlocked!");
+        await refreshLeaderboard();
+      }
+    } catch (error) {
+      showNotice("error", error instanceof Error ? error.message : "Could not submit the answer.");
+    } finally { setBusy(false); }
+  };
+
+  const handleTeamLogout = () => {
+    sessionStorage.removeItem("digital-iq-team-session");
+    setSessionToken("");
+    setTeamState(null);
+    setAnswer("");
+    showNotice("info", "You have left the team session. Your saved progress remains on the server.");
+  };
+
+  const handleAdminLogin = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!supabase) return showNotice("error", "Connect Supabase before using the admin panel.");
+    setBusy(true);
+    try {
+      const { error } = await supabase.auth.signInWithPassword({ email: adminEmail.trim(), password: adminPassword });
+      if (error) throw error;
+      setAdminSignedIn(true);
+      setAdminPassword("");
+      await refreshAdminData();
+      showNotice("success", "Admin session authenticated.");
+    } catch (error) {
+      showNotice("error", error instanceof Error ? error.message : "Admin sign-in failed.");
+    } finally { setBusy(false); }
+  };
+
+  const handleAdminLogout = async () => {
+    if (supabase) await supabase.auth.signOut();
+    setAdminSignedIn(false);
+    setTeams([]);
+  };
+
+  const importTeams = async () => {
+    if (!csvFile) return showNotice("error", "Choose a CSV file first.");
+    setBusy(true);
+    try {
+      const rows = parseCSV(await csvFile.text());
+      if (rows.length < 2) throw new Error("CSV must include a header row and at least one team.");
+      const headers = rows[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]+/g, "_"));
+      const required = ["team_name", "participant_1_name", "participant_1_mobile", "participant_2_name", "participant_2_mobile"];
+      const index = (key: string) => headers.indexOf(key);
+      const missing = required.filter((key) => index(key) < 0);
+      if (missing.length) throw new Error("Missing CSV columns: " + missing.join(", "));
+      const batch = rows.slice(1).map((row) => ({
+        team_name: row[index("team_name")] || "",
+        participant_1_name: row[index("participant_1_name")] || "",
+        participant_1_mobile: row[index("participant_1_mobile")] || "",
+        participant_2_name: row[index("participant_2_name")] || "",
+        participant_2_mobile: row[index("participant_2_mobile")] || "",
+        access_code: makeAccessCode(),
+      })).filter((r) => r.team_name && r.participant_1_name && r.participant_2_name);
+      if (!batch.length) throw new Error("No valid teams found in the CSV.");
+      const inserted = await rpc<Array<Record<string, unknown>>>("admin_import_teams", { p_teams: batch });
+      const codeRows = Array.isArray(inserted) ? inserted : [];
+      if (codeRows.length) {
+        downloadCSV(codeRows, "digital-iq-team-access-codes.csv");
+      } else {
+        downloadCSV(batch.map(({ team_name, access_code }) => ({ team_name, access_code })), "digital-iq-team-access-codes.csv");
+      }
+      await refreshAdminData();
+      showNotice("success", `${batch.length} team(s) imported. The access-code CSV has been downloaded; keep it private.`);
+      setCsvFile(null);
+    } catch (error) {
+      showNotice("error", error instanceof Error ? error.message : "CSV import failed.");
+    } finally { setBusy(false); }
+  };
+
+  const generateRoutes = async () => {
+    setBusy(true);
+    try {
+      const rows = await rpc<Array<Record<string, unknown>>>("admin_generate_routes", { p_levels_per_team: 5 });
+      if (Array.isArray(rows) && rows.length) {
+        downloadCSV(rows, "digital-iq-route-and-physical-codes.csv");
+      }
+      await refreshAdminData();
+      showNotice("success", "Randomized team routes generated. Download the code sheet and place each team's code at its assigned location.");
+    } catch (error) {
+      showNotice("error", error instanceof Error ? error.message : "Could not generate routes.");
+    } finally { setBusy(false); }
+  };
+
+  const addCheckpoint = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (!checkpointName.trim() || !checkpointClue.trim()) return;
+    setBusy(true);
+    try {
+      await rpc("admin_add_checkpoint", {
+        p_location_name: checkpointName.trim(),
+        p_clue_text: checkpointClue.trim(),
+        p_is_start: checkpointIsStart,
+      });
+      setCheckpointName("");
+      setCheckpointClue("");
+      setCheckpointIsStart(false);
+      await refreshAdminData();
+      showNotice("success", "Checkpoint saved.");
+    } catch (error) {
+      showNotice("error", error instanceof Error ? error.message : "Could not save checkpoint.");
+    } finally { setBusy(false); }
+  };
+
+  const updateSetting = async (key: "game_enabled" | "leaderboard_published", value: boolean) => {
+    const nextGame = key === "game_enabled" ? value : gameEnabled;
+    const nextPublished = key === "leaderboard_published" ? value : leaderboardPublished;
+    setBusy(true);
+    try {
+      await rpc("admin_update_settings", {
+        p_game_enabled: nextGame,
+        p_leaderboard_published: nextPublished,
+      });
+      setGameEnabled(nextGame);
+      setLeaderboardPublished(nextPublished);
+      showNotice("success", "Event settings updated.");
+      await refreshLeaderboard();
+    } catch (error) {
+      showNotice("error", error instanceof Error ? error.message : "Could not update settings.");
+    } finally { setBusy(false); }
+  };
+
+  const completedCount = useMemo(() => teams.filter((team) => team.status === "completed").length, [teams]);
+  const activeCount = useMemo(() => teams.filter((team) => team.status === "in_progress").length, [teams]);
+  const sortedTeams = useMemo(() => [...teams].sort((a, b) => (b.total_seconds ?? 0) - (a.total_seconds ?? 0)), [teams]);
+
+  return (
+    <div className="app-shell">
+      <div className="ambient ambient-one" />
+      <div className="ambient ambient-two" />
+      <header className="topbar">
+        <button className="brand" onClick={() => setView("home")} aria-label="Go to home">
+          <span className="brand-mark"><Cpu size={22} /></span>
+          <span><strong>DIGITAL<span>IQ</span></strong><small>COMPUTER LITERACY DAY</small></span>
+        </button>
+        <nav className="top-nav">
+          <button className={view === "home" ? "nav-link active" : "nav-link"} onClick={() => setView("home")}>Hunt</button>
+          <button className={view === "leaderboard" ? "nav-link active" : "nav-link"} onClick={() => { setView("leaderboard"); void refreshLeaderboard(); }}>Leaderboard</button>
+          <button className={view === "admin" ? "nav-link active" : "nav-link"} onClick={() => setView("admin")}>Admin <LockKeyhole size={13} /></button>
+        </nav>
+        <div className="connection-pill"><span className={connected ? "status-dot live" : "status-dot"} />{connected ? "SYSTEM CONNECTED" : "SETUP REQUIRED"}</div>
+      </header>
+
+      {notice && <div className={`toast ${notice.type}`}><span>{notice.type === "success" ? <CheckCircle2 size={17} /> : notice.type === "error" ? <X size={17} /> : <Activity size={17} />}</span>{notice.text}<button onClick={() => setNotice(null)} aria-label="Dismiss"><X size={15} /></button></div>}
+
+      <main className="main-content">
+        {view === "home" && (
+          <>
+            <section className="hero-grid">
+              <div className="hero-copy">
+                <div className="eyebrow"><span className="eyebrow-line" /> DIGITAL IQ 2026 <span className="eyebrow-tag">FIELD OPERATION 01</span></div>
+                <h1>THE CAMPUS IS<br /><em>YOUR PLAYGROUND.</em></h1>
+                <p className="hero-description">Decode the clues. Find the hidden checkpoints. Work as a team. The hunt begins at the canteen — but the route ahead is yours to discover.</p>
+                <div className="hero-actions">
+                  <button className="primary-button" onClick={() => document.getElementById("team-access")?.scrollIntoView({ behavior: "smooth" })}>ENTER THE HUNT <ArrowRight size={17} /></button>
+                  <button className="text-button" onClick={() => { setView("leaderboard"); void refreshLeaderboard(); }}>VIEW LEADERBOARD <Trophy size={15} /></button>
+                </div>
+                <div className="hero-facts">
+                  <div><Users size={16} /><span>2 PLAYERS / TEAM</span></div>
+                  <div><MapPin size={16} /><span>PHYSICAL CHECKPOINTS</span></div>
+                  <div><ShieldCheck size={16} /><span>ONE-WAY PROGRESS</span></div>
+                </div>
+              </div>
+              <div className="hero-visual">
+                <div className="orbit orbit-a" /><div className="orbit orbit-b" />
+                <div className="radar-grid" />
+                <div className="radar-core"><Cpu size={58} strokeWidth={1.15} /><span>TRACE<br />THE SIGNAL</span></div>
+                <div className="radar-node node-a"><MapPin size={17} /><small>01 / CANTEEN</small></div>
+                <div className="radar-node node-b"><KeyRound size={17} /><small>02 / UNKNOWN</small></div>
+                <div className="radar-node node-c"><Flag size={17} /><small>FINAL / VAULT</small></div>
+                <div className="visual-label"><span className="pulse" /> SIGNAL DETECTED <b>● ● ●</b></div>
+                <div className="visual-coordinates">11°48' N&nbsp;&nbsp; 76°00' E<br />CAMPUS NETWORK // ACTIVE</div>
+              </div>
+            </section>
+
+            {!connected && <section className="setup-banner"><WifiOff size={20} /><div><strong>Supabase connection pending</strong><p>The interface is ready, but live logins, teams, timers and leaderboard will work after you add your Supabase keys and run the SQL setup.</p></div><a href="https://supabase.com/dashboard" target="_blank" rel="noreferrer">OPEN SUPABASE <ArrowRight size={14} /></a></section>}
+
+            <section className="content-grid">
+              <div className="access-panel panel" id="team-access">
+                <div className="panel-heading"><div><span className="section-kicker">AUTHORIZED TEAMS ONLY</span><h2>Team access</h2></div><span className="icon-square"><KeyRound size={18} /></span></div>
+                {teamState ? (
+                  <div className="team-session">
+                    <div className="team-welcome"><span className="success-icon"><Check size={16} /></span><div><small>ACCESS VERIFIED</small><h3>{teamState.team_name || "Your team"}</h3></div></div>
+                    {teamState.is_completed ? (
+                      <div className="completed-state"><Trophy size={28} /><h3>Hunt completed!</h3><p>Your time has been recorded. Check the leaderboard for your rank.</p><button className="secondary-button" onClick={handleTeamLogout}>EXIT SESSION</button></div>
+                    ) : !teamState.is_started ? (
+                      <div className="start-state"><p>Your team is verified. Once the coordinator announces the start, begin the hunt from here. Your progress will be saved on the server.</p><button className="primary-button full" disabled={busy || !teamState.game_enabled} onClick={() => void handleStart()}>{busy ? "STARTING..." : teamState.game_enabled ? "START THE HUNT" : "WAIT FOR THE ORGANISER"} <ArrowRight size={16} /></button>{!teamState.game_enabled && <small className="muted">The admin has not enabled the game yet.</small>}</div>
+                    ) : (
+                      <div className="active-level">
+                        <div className="level-line"><span>CHECKPOINT {teamState.current_level} / {teamState.total_levels}</span><span className="live-label"><span className="pulse" /> IN PROGRESS</span></div>
+                        <h3>{teamState.location_name || "Find the next location"}</h3>
+                        <p className="clue-text">{teamState.clue_text || "Your next clue is being prepared by the organiser."}</p>
+                        <form onSubmit={(e) => void handleSubmitAnswer(e)} className="answer-form">
+                          <label htmlFor="physical-code">ENTER THE HIDDEN PHYSICAL CODE</label>
+                          <div className="input-with-button"><input id="physical-code" value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Type the code found at the location" autoComplete="off" /><button type="submit" className="primary-button" disabled={busy || !answer.trim()}>{busy ? "CHECKING..." : "VERIFY"} <ChevronRight size={16} /></button></div>
+                        </form>
+                        <div className="progress-track"><span style={{ width: `${Math.max(0, Math.min(100, (((teamState.current_level || 1) - 1) / (teamState.total_levels || 5)) * 100))}%` }} /></div>
+                        <div className="progress-caption"><span>PROGRESS SAVED AUTOMATICALLY</span><button onClick={() => void refreshTeamState(sessionToken)}><RefreshCw size={12} /> REFRESH</button></div>
+                      </div>
+                    )}
+                    <div className="session-footer"><span><ShieldCheck size={14} /> Progress stays saved if you close the browser.</span><button onClick={handleTeamLogout}>LOG OUT</button></div>
+                  </div>
+                ) : (
+                  <form onSubmit={(e) => void handleTeamLogin(e)} className="login-form">
+                    <p>Enter the unique access code issued to your registered two-member team by the event coordinator.</p>
+                    <label htmlFor="team-code">TEAM ACCESS CODE</label>
+                    <div className="code-input-wrap"><KeyRound size={17} /><input id="team-code" value={teamCode} onChange={(e) => setTeamCode(e.target.value.toUpperCase())} placeholder="E.G. 8KQ4M2PX" maxLength={16} autoComplete="off" /></div>
+                    <button type="submit" className="primary-button full" disabled={busy || !teamCode.trim() || !connected}>{busy ? "VERIFYING CODE..." : "VERIFY & CONTINUE"} <ArrowRight size={16} /></button>
+                    {!connected && <small className="muted">Waiting for the organiser to connect the game database.</small>}
+                    <div className="form-note"><LockKeyhole size={13} /> Codes are private. Do not share your team access code.</div>
+                  </form>
+                )}
+              </div>
+
+              <div className="side-column">
+                <div className="how-panel panel">
+                  <div className="panel-heading"><div><span className="section-kicker">THE MISSION</span><h2>How it works</h2></div><Compass size={21} className="subtle-icon" /></div>
+                  <div className="steps">
+                    <div className="step"><span>01</span><div><b>Decode</b><p>Read the clue on your screen and solve the riddle.</p></div></div>
+                    <div className="step"><span>02</span><div><b>Explore</b><p>Find the real campus location and search for your team's hidden code.</p></div></div>
+                    <div className="step"><span>03</span><div><b>Unlock</b><p>Submit the code. A correct answer reveals your next destination.</p></div></div>
+                  </div>
+                </div>
+                <div className="notice-card"><Sparkles size={17} /><p><b>Think beyond the obvious.</b> Some clues may use binary, logic, ciphers or computer science concepts.</p></div>
+              </div>
+            </section>
+          </>
+        )}
+
+        {view === "leaderboard" && (
+          <section className="inner-page">
+            <div className="page-title"><div><span className="section-kicker">LIVE COMPETITION</span><h1>THE <em>LEADERBOARD.</em></h1><p>Only teams that finish every checkpoint appear in the final rankings.</p></div><button className="secondary-button" onClick={() => void refreshLeaderboard()}><RefreshCw size={15} /> REFRESH</button></div>
+            <div className="leaderboard-panel panel">
+              <div className="leaderboard-head"><Trophy size={19} /><span>FINAL RANKINGS</span><small>{leaderboard.length} FINISHERS</small></div>
+              {leaderboard.length ? (
+                <div className="leader-list">
+                  {leaderboard.map((item, index) => (
+                    <div className={`leader-row ${index < 3 ? "top-three" : ""}`} key={item.team_id || item.team_name}>
+                      <span className={`rank-number rank-${index + 1}`}>{String(index + 1).padStart(2, "0")}</span>
+                      <span className="rank-medal">{index === 0 ? "✦" : index === 1 ? "◇" : index === 2 ? "△" : "—"}</span>
+                      <strong>{item.team_name}</strong>
+                      <span className="finish-label"><CheckCircle2 size={13} /> FINISHED</span>
+                      <b className="rank-time">{prettyTime(item.total_seconds)}</b>
+                    </div>
+                  ))}
+                </div>
+              ) : <div className="empty-state"><Trophy size={34} /><h3>No finishers yet</h3><p>The leaderboard will populate as teams complete all checkpoints.</p></div>}
+              <div className="leaderboard-foot"><span><Activity size={14} /> RANKED BY TOTAL COMPLETION TIME</span><span>LOWEST TIME WINS</span></div>
+            </div>
+          </section>
+        )}
+
+        {view === "admin" && (
+          <section className="inner-page admin-page">
+            {!adminSignedIn ? (
+              <div className="admin-login panel">
+                <div className="admin-lock"><LockKeyhole size={25} /></div>
+                <span className="section-kicker">RESTRICTED ACCESS</span><h1>ADMIN <em>CONTROL.</em></h1>
+                <p>Sign in with the administrator account created in your Supabase project.</p>
+                <form onSubmit={(e) => void handleAdminLogin(e)}>
+                  <label htmlFor="admin-email">ADMIN EMAIL</label><input id="admin-email" type="email" value={adminEmail} onChange={(e) => setAdminEmail(e.target.value)} placeholder="admin@example.com" required />
+                  <label htmlFor="admin-password">PASSWORD</label><input id="admin-password" type="password" value={adminPassword} onChange={(e) => setAdminPassword(e.target.value)} placeholder="Your password" required />
+                  <button className="primary-button full" type="submit" disabled={busy || !connected}>{busy ? "AUTHENTICATING..." : "SIGN IN TO ADMIN"} <ArrowRight size={16} /></button>
+                </form>
+                {!connected && <div className="inline-warning"><WifiOff size={15} /> Connect Supabase to activate administrator access.</div>}
+              </div>
+            ) : (
+              <div className="admin-layout">
+                <div className="admin-titlebar"><div><span className="section-kicker">EVENT OPERATIONS</span><h1>ADMIN <em>CONTROL.</em></h1></div><button className="secondary-button" onClick={() => void handleAdminLogout()}>SIGN OUT</button></div>
+                <div className="admin-tabs">
+                  {([
+                    ["overview", "Overview"], ["teams", "Teams & import"], ["checkpoints", "Checkpoints"], ["leaderboard", "Leaderboard"], ["settings", "Game controls"],
+                  ] as const).map(([key, label]) => <button key={key} className={adminTab === key ? "selected" : ""} onClick={() => setAdminTab(key)}>{label}</button>)}
+                </div>
+                {adminTab === "overview" && (
+                  <>
+                    <div className="stats-grid">
+                      <div className="stat-card"><Users size={18} /><small>REGISTERED TEAMS</small><strong>{teams.length}</strong></div>
+                      <div className="stat-card"><Activity size={18} /><small>IN PROGRESS</small><strong>{activeCount}</strong></div>
+                      <div className="stat-card"><Trophy size={18} /><small>COMPLETED</small><strong>{completedCount}</strong></div>
+                      <div className="stat-card"><MapPin size={18} /><small>CHECKPOINTS</small><strong>{checkpoints.length}</strong></div>
+                    </div>
+                    <div className="admin-grid-two">
+                      <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">QUICK ACTION</span><h2>Generate routes</h2></div><Compass size={20} /></div><p>Create randomized five-level routes for every team. Canteen stays as Level 01; the remaining active checkpoints are shuffled per team.</p><button className="primary-button" onClick={() => void generateRoutes()} disabled={busy || teams.length === 0 || checkpoints.length < 5}>GENERATE TEAM ROUTES <Sparkles size={15} /></button><small className="muted">A CSV containing each team's route and physical codes will download.</small></div>
+                      <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">EVENT STATUS</span><h2>Game availability</h2></div><span className={gameEnabled ? "live-badge" : "off-badge"}>{gameEnabled ? "ENABLED" : "DISABLED"}</span></div><p>Control whether teams can start or continue the hunt. Keep it disabled until the event is ready.</p><button className={gameEnabled ? "danger-button" : "primary-button"} onClick={() => void updateSetting("game_enabled", !gameEnabled)} disabled={busy}>{gameEnabled ? "DISABLE GAME" : "ENABLE GAME"}</button></div>
+                    </div>
+                    <div className="panel table-panel"><div className="panel-heading"><div><span className="section-kicker">RECENT ACTIVITY</span><h2>Team progress</h2></div><button className="mini-button" onClick={() => void refreshAdminData()}><RefreshCw size={13} /> REFRESH</button></div><TeamTable teams={sortedTeams.slice(0, 8)} /></div>
+                  </>
+                )}
+                {adminTab === "teams" && (
+                  <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">REGISTRATION MANAGEMENT</span><h2>Bulk team import</h2></div><Upload size={20} /></div>
+                    <p>Upload a CSV containing only registered Treasure Hunt teams. Every row must contain exactly two participants. Unique access codes are generated and downloaded after import.</p>
+                    <div className="csv-spec"><b>Required CSV headers</b><code>team_name, participant_1_name, participant_1_mobile, participant_2_name, participant_2_mobile</code><button className="text-button" onClick={() => downloadCSV([{team_name:"Team Alpha",participant_1_name:"Student One",participant_1_mobile:"9876543210",participant_2_name:"Student Two",participant_2_mobile:"9876543211"}], "treasure-hunt-import-template.csv")}><Download size={14} /> DOWNLOAD TEMPLATE</button></div>
+                    <div className="upload-zone"><Upload size={25} /><strong>{csvFile ? csvFile.name : "Choose registered teams CSV"}</strong><small>CSV format · one row per two-member team</small><label className="file-button">BROWSE FILE<input type="file" accept=".csv,text/csv" onChange={(e) => setCsvFile(e.target.files?.[0] || null)} /></label></div>
+                    <button className="primary-button" onClick={() => void importTeams()} disabled={busy || !csvFile}>IMPORT TEAMS & GENERATE CODES <ArrowRight size={15} /></button>
+                    <div className="warning-note"><ShieldCheck size={16} /><span>Access codes are shown only in the downloaded file. Share each code privately with its registered team.</span></div>
+                    <div className="table-panel embedded"><div className="panel-heading"><div><span className="section-kicker">TEAM ROSTER</span><h2>Imported teams ({teams.length})</h2></div><button className="mini-button" onClick={() => void refreshAdminData()}><RefreshCw size={13} /> REFRESH</button></div><TeamTable teams={sortedTeams} /></div>
+                  </div>
+                )}
+                {adminTab === "checkpoints" && (
+                  <div className="admin-grid-two align-start">
+                    <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">ROUTE DESIGN</span><h2>Add checkpoint</h2></div><MapPin size={20} /></div>
+                      <form className="checkpoint-form" onSubmit={(e) => void addCheckpoint(e)}><label>LOCATION NAME</label><input value={checkpointName} onChange={(e) => setCheckpointName(e.target.value)} placeholder="e.g. Library" required /><label>CLUE SHOWN TO TEAMS</label><textarea value={checkpointClue} onChange={(e) => setCheckpointClue(e.target.value)} placeholder="Write a challenging clue that leads to this location..." rows={5} required /><label className="checkbox-line"><input type="checkbox" checked={checkpointIsStart} onChange={(e) => setCheckpointIsStart(e.target.checked)} /> Set as starting checkpoint (Canteen)</label><button className="primary-button" type="submit" disabled={busy}>SAVE CHECKPOINT <Check size={15} /></button></form>
+                      <div className="warning-note"><ShieldCheck size={16} /><span>Keep the answer code hidden. Randomized routes generate a different physical code for each team at every checkpoint.</span></div>
+                    </div>
+                    <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">AVAILABLE LOCATIONS</span><h2>Checkpoint library</h2></div><span className="count-pill">{checkpoints.length}</span></div>
+                      {checkpoints.length ? checkpoints.map((point, i) => <div className="checkpoint-row" key={point.id || point.location_name}><span className="checkpoint-index">{String(i + 1).padStart(2, "0")}</span><div><b>{point.location_name}</b><p>{point.clue_text}</p></div>{point.is_start && <span className="start-pill">START</span>}</div>) : <div className="empty-small">No checkpoints added yet. Add at least five locations, including Canteen as the start.</div>}
+                      <button className="secondary-button full" onClick={() => void generateRoutes()} disabled={busy || teams.length === 0 || checkpoints.length < 5}>GENERATE RANDOM ROUTES <Sparkles size={14} /></button>
+                    </div>
+                  </div>
+                )}
+                {adminTab === "leaderboard" && (
+                  <div className="panel table-panel"><div className="panel-heading"><div><span className="section-kicker">RACE RESULTS</span><h2>Leaderboard & timings</h2></div><button className="mini-button" onClick={() => void refreshAdminData()}><RefreshCw size={13} /> REFRESH</button></div><TeamTable teams={sortedTeams} detailed /><button className="secondary-button" onClick={() => downloadCSV(teams.map((team) => ({team_name:team.team_name,status:team.status,current_level:team.current_level,total_levels:team.total_levels,total_time:prettyTime(team.total_seconds)})), "digital-iq-team-results.csv")}><Download size={14} /> EXPORT RESULTS CSV</button></div>
+                )}
+                {adminTab === "settings" && (
+                  <div className="panel admin-card settings-card"><span className="section-kicker">EVENT CONFIGURATION</span><h2>Game controls</h2>
+                    <div className="setting-row"><div><b>Enable Treasure Hunt</b><p>Allows eligible teams to start and continue their game.</p></div><button className={gameEnabled ? "toggle on" : "toggle"} onClick={() => void updateSetting("game_enabled", !gameEnabled)} aria-label="Toggle game availability"><span /></button></div>
+                    <div className="setting-row"><div><b>Publish public leaderboard</b><p>Show completed teams on the student-facing leaderboard.</p></div><button className={leaderboardPublished ? "toggle on" : "toggle"} onClick={() => void updateSetting("leaderboard_published", !leaderboardPublished)} aria-label="Toggle leaderboard visibility"><span /></button></div>
+                    <div className="warning-note"><ShieldCheck size={16} /><span>Disabling the game blocks further gameplay submissions. It does not erase a team's saved progress or timing records.</span></div>
+                  </div>
+                )}
+              </div>
+            )}
+          </section>
+        )}
+      </main>
+      <footer className="footer"><span>© 2026 DIGITAL IQ · COMPUTER LITERACY DAY</span><span>BUILT FOR CURIOSITY <span className="footer-star">✦</span></span></footer>
+    </div>
+  );
+}
+
+function TeamTable({ teams, detailed = false }: { teams: TeamRow[]; detailed?: boolean }) {
+  if (!teams.length) return <div className="empty-small">No teams have been imported yet.</div>;
+  return (
+    <div className="table-scroll"><table className="team-table"><thead><tr><th>TEAM</th><th>STATUS</th><th>PROGRESS</th><th>TOTAL TIME</th>{detailed && <th>LEVEL TIMINGS</th>}</tr></thead><tbody>
+      {teams.map((team) => <tr key={team.id}><td><b>{team.team_name}</b><small>{team.participant_1_name || "Participant 1"} & {team.participant_2_name || "Participant 2"}</small></td><td><span className={`status-tag ${team.status === "completed" ? "done" : team.status === "in_progress" ? "running" : "waiting"}`}>{team.status || "registered"}</span></td><td>{team.current_level || 0} / {team.total_levels || 0}</td><td className="mono">{prettyTime(team.total_seconds)}</td>{detailed && <td><div className="level-times">{(team.levels || []).map((level) => <span key={level.level_number}>L{level.level_number}: {prettyTime(level.duration_seconds)}</span>)}</div></td>}</tr>)}
+    </tbody></table></div>
+  );
+}
+
+export default App;
