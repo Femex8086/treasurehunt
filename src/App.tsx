@@ -12,8 +12,6 @@ type TeamState = {
   team_name?: string;
   participant_1_name?: string;
   participant_2_name?: string;
-  participant_1_name?: string;
-  participant_2_name?: string;
   is_started?: boolean;
   is_completed?: boolean;
   current_level?: number;
