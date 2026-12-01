@@ -67,7 +67,7 @@ The SQL creates the tables, RLS policies, Registration-ID login/session function
 
    `registration_id, team_name, participant_1_name, participant_1_mobile, participant_2_name, participant_2_mobile`
 
-   Use the same Registration ID already issued by your Treasure Hunt registration system. There must be exactly two participants per team. Do not include an admission-number column. No additional access code is generated; students sign in with this existing Registration ID. Re-uploading the same Registration ID updates that team instead of creating a duplicate.
+   Use the same Registration ID already issued by your Treasure Hunt registration system. There must be exactly two participants per team. Do not include an admission-number column. No additional access code is generated; students sign in with this existing Registration ID. Re-uploading the same Registration ID updates that team instead of creating a duplicate. The importer accepts standard UTF-8 CSV exports (including Excel UTF-8 BOM files), and rejects incomplete rows or duplicate Registration IDs. When a student enters the ID, the website fetches the saved team name and both participant names from the imported roster.
 
 2. **Add campus checkpoints.** In Admin → Checkpoints, add at least five active locations. The SQL seeds **Canteen** as the starting point. Keep Canteen marked as Start. Add places such as Library, Computer Lab, Department Area, Auditorium, or other safe campus locations.
 
