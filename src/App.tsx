@@ -38,6 +38,8 @@ type TeamRow = {
   team_name: string;
   participant_1_name?: string;
   participant_2_name?: string;
+  participant_1_registration_id?: string;
+  participant_2_registration_id?: string;
   status?: string;
   current_level?: number;
   total_levels?: number;
@@ -45,6 +47,16 @@ type TeamRow = {
   levels?: Array<{ level_number: number; location_name: string; duration_seconds?: number | null; completed_at?: string | null }>;
 };
 type Checkpoint = { id?: string; location_name: string; clue_text: string; is_start?: boolean; is_active?: boolean };
+type StudentRow = {
+  registration_id: string;
+  full_name: string;
+  mobile: string;
+  department?: string;
+  year?: string;
+  team_id?: string | null;
+  team_position?: number | null;
+  team_name?: string | null;
+};
 
 function prettyTime(seconds?: number | null) {
   if (seconds == null || !Number.isFinite(seconds)) return "—";
@@ -141,12 +153,17 @@ function App() {
   const [adminSignedIn, setAdminSignedIn] = useState(false);
   const [adminTab, setAdminTab] = useState<"overview" | "teams" | "checkpoints" | "leaderboard" | "settings">("overview");
   const [teams, setTeams] = useState<TeamRow[]>([]);
+  const [students, setStudents] = useState<StudentRow[]>([]);
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
   const [gameEnabled, setGameEnabled] = useState(false);
   const [leaderboardPublished, setLeaderboardPublished] = useState(true);
   const [checkpointName, setCheckpointName] = useState("");
   const [checkpointClue, setCheckpointClue] = useState("");
-  const [csvFile, setCsvFile] = useState<File | null>(null);
+  const [studentCsvFile, setStudentCsvFile] = useState<File | null>(null);
+  const [studentSearch, setStudentSearch] = useState("");
+  const [selectedStudent1, setSelectedStudent1] = useState("");
+  const [selectedStudent2, setSelectedStudent2] = useState("");
+  const [newTeamName, setNewTeamName] = useState("");
 
   const isAdminView = view === "admin";
   const connected = isSupabaseConfigured && Boolean(supabase);
@@ -166,12 +183,14 @@ function App() {
   };
 
   const refreshAdminData = async () => {
-    const [teamData, checkpointData, settings] = await Promise.all([
+    const [teamData, studentData, checkpointData, settings] = await Promise.all([
       rpc<TeamRow[]>("admin_list_teams"),
+      rpc<StudentRow[]>("admin_list_students"),
       rpc<Checkpoint[]>("admin_list_checkpoints"),
       rpc<{ game_enabled?: boolean; leaderboard_published?: boolean }>("admin_get_settings"),
     ]);
     setTeams(Array.isArray(teamData) ? teamData : []);
+    setStudents(Array.isArray(studentData) ? studentData : []);
     setCheckpoints(Array.isArray(checkpointData) ? checkpointData : []);
     setGameEnabled(Boolean(settings?.game_enabled));
     setLeaderboardPublished(settings?.leaderboard_published !== false);
@@ -302,39 +321,58 @@ function App() {
     setTeams([]);
   };
 
-  const importTeams = async () => {
-    if (!csvFile) return showNotice("error", "Choose a CSV file first.");
+  const importStudents = async () => {
+    if (!studentCsvFile) return showNotice("error", "Choose the student registration CSV first.");
     setBusy(true);
     try {
-      const rows = parseCSV(await csvFile.text());
-      if (rows.length < 2) throw new Error("CSV must include a header row and at least one team.");
-      const headers = rows[0].map((h) => h.replace(/^\uFEFF/, "").toLowerCase().replace(/[^a-z0-9]+/g, "_"));
-      const required = ["registration_id", "team_name", "participant_1_name", "participant_1_mobile", "participant_2_name", "participant_2_mobile"];
+      const rows = parseCSV(await studentCsvFile.text());
+      if (rows.length < 2) throw new Error("CSV must include a header row and at least one student.");
+      const headers = rows[0].map((h) => h.replace(/^\\uFEFF/, "").toLowerCase().replace(/[^a-z0-9]+/g, "_"));
+      const required = ["registration_id", "full_name", "mobile", "department", "year"];
       const index = (key: string) => headers.indexOf(key);
       const missing = required.filter((key) => index(key) < 0);
       if (missing.length) throw new Error("Missing CSV columns: " + missing.join(", "));
+
       const batch = rows.slice(1).map((row, rowIndex) => {
-        const team = {
+        const student = {
           registration_id: (row[index("registration_id")] || "").trim().toUpperCase(),
-          team_name: (row[index("team_name")] || "").trim(),
-          participant_1_name: (row[index("participant_1_name")] || "").trim(),
-          participant_1_mobile: (row[index("participant_1_mobile")] || "").trim(),
-          participant_2_name: (row[index("participant_2_name")] || "").trim(),
-          participant_2_mobile: (row[index("participant_2_mobile")] || "").trim(),
+          full_name: (row[index("full_name")] || "").trim(),
+          mobile: (row[index("mobile")] || "").trim(),
+          department: (row[index("department")] || "").trim(),
+          year: (row[index("year")] || "").trim(),
         };
-        const missingFields = required.filter((key) => !team[key as keyof typeof team]);
+        const missingFields = ["registration_id", "full_name", "mobile"].filter((key) => !student[key as keyof typeof student]);
         if (missingFields.length) throw new Error(`CSV data row ${rowIndex + 1} is missing: ${missingFields.join(", ")}.`);
-        return team;
+        return student;
       });
-      if (!batch.length) throw new Error("The CSV contains no team rows.");
-      const ids = batch.map((team) => team.registration_id);
-      if (new Set(ids).size !== ids.length) throw new Error("The CSV contains duplicate registration IDs. Each team must have a unique registration ID.");
-      await rpc<Array<Record<string, unknown>>>("admin_import_teams", { p_teams: batch });
+      if (!batch.length) throw new Error("The CSV contains no student rows.");
+      const ids = batch.map((student) => student.registration_id);
+      if (new Set(ids).size !== ids.length) throw new Error("The CSV contains duplicate Registration IDs.");
+      const result = await rpc<{ imported_count?: number }>("admin_import_students", { p_students: batch });
       await refreshAdminData();
-      showNotice("success", `${batch.length} team(s) imported. Students can sign in using the registration IDs from your CSV.`);
-      setCsvFile(null);
+      showNotice("success", `${result?.imported_count ?? batch.length} student record(s) imported or updated. Existing team assignments are preserved.`);
+      setStudentCsvFile(null);
     } catch (error) {
-      showNotice("error", error instanceof Error ? error.message : "CSV import failed.");
+      showNotice("error", error instanceof Error ? error.message : "Student CSV import failed.");
+    } finally { setBusy(false); }
+  };
+
+  const createTeamFromStudents = async () => {
+    if (!selectedStudent1 || !selectedStudent2) return showNotice("error", "Select exactly two registered students.");
+    if (selectedStudent1 === selectedStudent2) return showNotice("error", "Choose two different students.");
+    setBusy(true);
+    try {
+      const result = await rpc<{ ok?: boolean; team_name?: string }>("admin_create_team_from_students", {
+        p_registration_ids: [selectedStudent1, selectedStudent2],
+        p_team_name: newTeamName.trim() || null,
+      });
+      await refreshAdminData();
+      setSelectedStudent1("");
+      setSelectedStudent2("");
+      setNewTeamName("");
+      showNotice("success", `Team "${result?.team_name || "New team"}" created with two registered students.`);
+    } catch (error) {
+      showNotice("error", error instanceof Error ? error.message : "Could not create the team.");
     } finally { setBusy(false); }
   };
 
@@ -389,6 +427,16 @@ function App() {
     } finally { setBusy(false); }
   };
 
+  const availableStudents = useMemo(() => students.filter((student) => !student.team_id), [students]);
+  const matchingStudents = useMemo(() => {
+    const query = studentSearch.trim().toLowerCase();
+    return availableStudents.filter((student) =>
+      !query ||
+      student.full_name.toLowerCase().includes(query) ||
+      student.registration_id.toLowerCase().includes(query) ||
+      (student.department || "").toLowerCase().includes(query)
+    );
+  }, [availableStudents, studentSearch]);
   const completedCount = useMemo(() => teams.filter((team) => team.status === "completed").length, [teams]);
   const activeCount = useMemo(() => teams.filter((team) => team.status === "in_progress").length, [teams]);
   const sortedTeams = useMemo(() => [...teams].sort((a, b) => {
@@ -477,8 +525,8 @@ function App() {
                   </div>
                 ) : (
                   <form onSubmit={(e) => void handleTeamLogin(e)} className="login-form">
-                    <p>Enter the Registration ID assigned to your registered two-member Treasure Hunt team.</p>
-                    <label htmlFor="registration-id">TEAM REGISTRATION ID</label>
+                    <p>Enter either teammate's existing Computer Literacy Day Registration ID. Both students' IDs open the same team.</p>
+                    <label htmlFor="registration-id">PARTICIPANT REGISTRATION ID</label>
                     <div className="code-input-wrap"><KeyRound size={17} /><input id="registration-id" value={registrationId} onChange={(e) => setRegistrationId(e.target.value.trimStart().toUpperCase())} placeholder="E.G. TH-2026-001" maxLength={40} autoComplete="off" /></div>
                     <button type="submit" className="primary-button full" disabled={busy || !registrationId.trim() || !connected}>{busy ? "VERIFYING ID..." : "LOGIN WITH REGISTRATION ID"} <ArrowRight size={16} /></button>
                     {!connected && <small className="muted">Waiting for the organiser to connect the game database.</small>}
@@ -565,11 +613,32 @@ function App() {
                 {adminTab === "teams" && (
                   <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">REGISTRATION MANAGEMENT</span><h2>Bulk team import</h2></div><Upload size={20} /></div>
                     <p>Upload the registered Treasure Hunt teams. Each row must include the existing Registration ID and exactly two participants. Students will use that same Registration ID to log in; no extra access code is created.</p>
-                    <div className="csv-spec"><b>Required CSV headers</b><code>registration_id, team_name, participant_1_name, participant_1_mobile, participant_2_name, participant_2_mobile</code><button className="text-button" onClick={() => downloadCSV([{registration_id:"TH-2026-001",team_name:"Team Alpha",participant_1_name:"Student One",participant_1_mobile:"9876543210",participant_2_name:"Student Two",participant_2_mobile:"9876543211"}], "treasure-hunt-import-template.csv")}><Download size={14} /> DOWNLOAD TEMPLATE</button></div>
-                    <div className="upload-zone"><Upload size={25} /><strong>{csvFile ? csvFile.name : "Choose registered teams CSV"}</strong><small>CSV format · one row per two-member team</small><label className="file-button">BROWSE FILE<input type="file" accept=".csv,text/csv" onChange={(e) => setCsvFile(e.target.files?.[0] || null)} /></label></div>
-                    <button className="primary-button" onClick={() => void importTeams()} disabled={busy || !csvFile}>IMPORT REGISTERED TEAMS <ArrowRight size={15} /></button>
-                    <div className="warning-note"><ShieldCheck size={16} /><span>Registration IDs are imported exactly from your registration list. Share each team’s own Registration ID with that team.</span></div>
-                    <div className="table-panel embedded"><div className="panel-heading"><div><span className="section-kicker">TEAM ROSTER</span><h2>Imported teams ({teams.length})</h2></div><button className="mini-button" onClick={() => void refreshAdminData()}><RefreshCw size={13} /> REFRESH</button></div><TeamTable teams={sortedTeams} /></div>
+                    <p>Upload the CSV exported from the Computer Literacy Day registration portal. Each row is one registered student; the admin will pair two students to form a Treasure Hunt team.</p>
+                    <div className="csv-spec"><b>Required student CSV headers</b><code>registration_id, full_name, mobile, department, year</code><button className="text-button" onClick={() => downloadCSV([{registration_id:"DIQ26-736EBE",full_name:"Student One",mobile:"9876543210",department:"Computer Science",year:"3rd Year"}], "digital-iq-student-import-template.csv")}><Download size={14} /> DOWNLOAD TEMPLATE</button></div>
+                    <div className="upload-zone"><Upload size={25} /><strong>{studentCsvFile ? studentCsvFile.name : "Choose student registration CSV"}</strong><small>CSV format · one row per registered student</small><label className="file-button">BROWSE FILE<input type="file" accept=".csv,text/csv" onChange={(e) => setStudentCsvFile(e.target.files?.[0] || null)} /></label></div>
+                    <button className="primary-button" onClick={() => void importStudents()} disabled={busy || !studentCsvFile}>IMPORT STUDENT REGISTRATIONS <ArrowRight size={15} /></button>
+                    <div className="roster-counts"><span><b>{students.length}</b> imported students</span><span><b>{availableStudents.length}</b> not yet assigned</span><span><b>{teams.length}</b> teams created</span></div>
+                    <div className="team-builder">
+                      <div className="panel-heading"><div><span className="section-kicker">TEAM FORMATION</span><h2>Create a two-member team</h2></div><Users size={20} /></div>
+                      <p>Search the uploaded student list and select two different students. Each student can belong to only one team.</p>
+                      <label htmlFor="student-search">SEARCH STUDENTS</label>
+                      <input id="student-search" className="student-search" value={studentSearch} onChange={(e) => setStudentSearch(e.target.value)} placeholder="Search by name, Registration ID or department" />
+                      <label htmlFor="new-team-name">TEAM NAME <span className="optional-label">(OPTIONAL)</span></label>
+                      <input id="new-team-name" className="student-search" value={newTeamName} onChange={(e) => setNewTeamName(e.target.value)} placeholder="Leave blank to use both names" />
+                      <div className="student-select-grid">
+                        <div><label htmlFor="student-one">PARTICIPANT 1</label><select id="student-one" value={selectedStudent1} onChange={(e) => { setSelectedStudent1(e.target.value); if (e.target.value === selectedStudent2) setSelectedStudent2(""); }}><option value="">Select first student</option>{matchingStudents.map((student) => <option key={student.registration_id} value={student.registration_id}>{student.full_name} · {student.registration_id}</option>)}</select></div>
+                        <div><label htmlFor="student-two">PARTICIPANT 2</label><select id="student-two" value={selectedStudent2} onChange={(e) => setSelectedStudent2(e.target.value)}><option value="">Select second student</option>{matchingStudents.filter((student) => student.registration_id !== selectedStudent1).map((student) => <option key={student.registration_id} value={student.registration_id}>{student.full_name} · {student.registration_id}</option>)}</select></div>
+                      </div>
+                      <div className="selected-students">
+                        <span>{students.find((student) => student.registration_id === selectedStudent1)?.full_name || "Participant 1 not selected"}</span>
+                        <span>{students.find((student) => student.registration_id === selectedStudent2)?.full_name || "Participant 2 not selected"}</span>
+                      </div>
+                      <button className="primary-button full" onClick={() => void createTeamFromStudents()} disabled={busy || !selectedStudent1 || !selectedStudent2 || availableStudents.length < 2}>CREATE TWO-MEMBER TEAM <Users size={15} /></button>
+                      {availableStudents.length < 2 && <small className="muted">Import at least two unassigned students to create a team.</small>}
+                    </div>
+                    <div className="table-panel embedded"><div className="panel-heading"><div><span className="section-kicker">TEAM ROSTER</span><h2>Created teams ({teams.length})</h2></div><button className="mini-button" onClick={() => void refreshAdminData()}><RefreshCw size={13} /> REFRESH</button></div><TeamTable teams={sortedTeams} /></div>
+                    <div className="table-panel embedded"><div className="panel-heading"><div><span className="section-kicker">REGISTERED STUDENTS</span><h2>Imported student list ({students.length})</h2></div></div><StudentTable students={students} /></div>
+                    <div className="warning-note"><ShieldCheck size={16} /><span>Students log in using either one of the two existing Registration IDs assigned to their team. No extra team access code is generated.</span></div>
                   </div>
                 )}
                 {adminTab === "checkpoints" && (
@@ -604,11 +673,27 @@ function App() {
   );
 }
 
+
+function StudentTable({ students }: { students: StudentRow[] }) {
+  if (!students.length) return <div className="empty-small">No student registrations imported yet.</div>;
+  return (
+    <div className="table-scroll"><table className="team-table student-table"><thead><tr><th>STUDENT</th><th>REGISTRATION ID</th><th>MOBILE</th><th>DEPARTMENT / YEAR</th><th>TEAM STATUS</th></tr></thead><tbody>
+      {students.map((student) => <tr key={student.registration_id}>
+        <td><b>{student.full_name}</b></td>
+        <td className="mono">{student.registration_id}</td>
+        <td className="mono">{student.mobile}</td>
+        <td>{student.department || "—"}<small>{student.year || "—"}</small></td>
+        <td><span className={student.team_id ? "status-tag done" : "status-tag waiting"}>{student.team_id ? student.team_name || "Assigned" : "Available"}</span></td>
+      </tr>)}
+    </tbody></table></div>
+  );
+}
+
 function TeamTable({ teams, detailed = false }: { teams: TeamRow[]; detailed?: boolean }) {
   if (!teams.length) return <div className="empty-small">No teams have been imported yet.</div>;
   return (
     <div className="table-scroll"><table className="team-table"><thead><tr><th>TEAM</th><th>STATUS</th><th>PROGRESS</th><th>TOTAL TIME</th>{detailed && <th>LEVEL TIMINGS</th>}</tr></thead><tbody>
-      {teams.map((team) => <tr key={team.id}><td><b>{team.team_name}</b><small>ID: {team.registration_id || "legacy record"}</small><small>{team.participant_1_name || "Participant 1"} & {team.participant_2_name || "Participant 2"}</small></td><td><span className={`status-tag ${team.status === "completed" ? "done" : team.status === "in_progress" ? "running" : "waiting"}`}>{team.status || "registered"}</span></td><td>{team.current_level || 0} / {team.total_levels || 0}</td><td className="mono">{prettyTime(team.total_seconds)}</td>{detailed && <td><div className="level-times">{(team.levels || []).map((level) => <span key={level.level_number}>L{level.level_number}: {prettyTime(level.duration_seconds)}</span>)}</div></td>}</tr>)}
+      {teams.map((team) => <tr key={team.id}><td><b>{team.team_name}</b><small>IDs: {team.participant_1_registration_id || team.registration_id || "—"} & {team.participant_2_registration_id || "—"}</small><small>{team.participant_1_name || "Participant 1"} & {team.participant_2_name || "Participant 2"}</small></td><td><span className={`status-tag ${team.status === "completed" ? "done" : team.status === "in_progress" ? "running" : "waiting"}`}>{team.status || "registered"}</span></td><td>{team.current_level || 0} / {team.total_levels || 0}</td><td className="mono">{prettyTime(team.total_seconds)}</td>{detailed && <td><div className="level-times">{(team.levels || []).map((level) => <span key={level.level_number}>L{level.level_number}: {prettyTime(level.duration_seconds)}</span>)}</div></td>}</tr>)}
     </tbody></table></div>
   );
 }
