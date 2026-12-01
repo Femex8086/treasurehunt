@@ -24,10 +24,10 @@ Open `.env.local` and add the project's public client credentials:
 
 ```env
 VITE_SUPABASE_URL=https://YOUR_PROJECT.supabase.co
-VITE_SUPABASE_ANON_KEY=YOUR_SUPABASE_ANON_OR_PUBLISHABLE_KEY
+VITE_SUPABASE_PUBLISHABLE_KEY=YOUR_SUPABASE_ANON_OR_PUBLISHABLE_KEY
 ```
 
-Find these values in your Supabase project under **Project Settings → API** (the project URL and anon/publishable key). These are browser-safe public values. **Never paste the service-role/secret key into `.env`, the frontend, GitHub, or Cloudflare Pages.**
+Find these values in your Supabase project under **Project Settings → API** (the project URL and publishable key). These are browser-safe public values. **Never paste the service-role/secret key into `.env`, the frontend, GitHub, or Cloudflare Pages.**
 
 Start the development server:
 
@@ -57,7 +57,7 @@ npm run preview
    on conflict (user_id) do nothing;
    ```
 
-6. Add the project URL and anon/publishable key to `.env.local`, then restart `npm run dev`.
+6. Add the project URL and publishable key to `.env.local`, then restart `npm run dev`.
 
 The SQL creates the tables, RLS policies, student-code session functions, level timer functions, randomized route generator, admin functions, and public leaderboard function.
 
@@ -94,7 +94,7 @@ The SQL creates the tables, RLS policies, student-code session functions, level 
 
 - Build command: `npm run build`
 - Build output directory: `dist`
-- Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_ANON_KEY` under **Settings → Environment variables** for both Preview and Production as needed.
+- Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` under **Settings → Environment variables** for both Preview and Production as needed.
 - Trigger a new deployment after changing environment variables.
 
 ## Important notes before event day
