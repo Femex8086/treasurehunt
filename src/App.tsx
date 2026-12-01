@@ -615,8 +615,7 @@ function App() {
                   </>
                 )}
                 {adminTab === "teams" && (
-                  <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">REGISTRATION MANAGEMENT</span><h2>Bulk team import</h2></div><Upload size={20} /></div>
-                    <p>Upload the registered Treasure Hunt teams. Each row must include the existing Registration ID and exactly two participants. Students will use that same Registration ID to log in; no extra access code is created.</p>
+                  <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">REGISTRATION MANAGEMENT</span><h2>Student import & team creation</h2></div><Upload size={20} /></div>
                     <p>Upload the CSV exported from the Computer Literacy Day registration portal. Each row is one registered student; the admin will pair two students to form a Treasure Hunt team.</p>
                     <div className="csv-spec"><b>Required student CSV headers</b><code>registration_id, full_name, mobile, department, year</code><button className="text-button" onClick={() => downloadCSV([{registration_id:"DIQ26-736EBE",full_name:"Student One",mobile:"9876543210",department:"Computer Science",year:"3rd Year"}], "digital-iq-student-import-template.csv")}><Download size={14} /> DOWNLOAD TEMPLATE</button></div>
                     <div className="upload-zone"><Upload size={25} /><strong>{studentCsvFile ? studentCsvFile.name : "Choose student registration CSV"}</strong><small>CSV format · one row per registered student</small><label className="file-button">BROWSE FILE<input type="file" accept=".csv,text/csv" onChange={(e) => setStudentCsvFile(e.target.files?.[0] || null)} /></label></div>
