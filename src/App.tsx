@@ -327,7 +327,7 @@ function App() {
     try {
       const rows = parseCSV(await studentCsvFile.text());
       if (rows.length < 2) throw new Error("CSV must include a header row and at least one student.");
-      const headers = rows[0].map((h) => h.replace(/^\\uFEFF/, "").toLowerCase().replace(/[^a-z0-9]+/g, "_"));
+      const headers = rows[0].map((h) => h.replace(/^\uFEFF/, "").toLowerCase().replace(/[^a-z0-9]+/g, "_"));
       const required = ["registration_id", "full_name", "mobile", "department", "year"];
       const index = (key: string) => headers.indexOf(key);
       const missing = required.filter((key) => index(key) < 0);
@@ -430,13 +430,17 @@ function App() {
   const availableStudents = useMemo(() => students.filter((student) => !student.team_id), [students]);
   const matchingStudents = useMemo(() => {
     const query = studentSearch.trim().toLowerCase();
-    return availableStudents.filter((student) =>
+    const matched = availableStudents.filter((student) =>
       !query ||
       student.full_name.toLowerCase().includes(query) ||
       student.registration_id.toLowerCase().includes(query) ||
       (student.department || "").toLowerCase().includes(query)
     );
-  }, [availableStudents, studentSearch]);
+    const selected = [selectedStudent1, selectedStudent2]
+      .map((id) => availableStudents.find((student) => student.registration_id === id))
+      .filter((student): student is StudentRow => Boolean(student));
+    return [...matched, ...selected.filter((student) => !matched.some((item) => item.registration_id === student.registration_id))];
+  }, [availableStudents, studentSearch, selectedStudent1, selectedStudent2]);
   const completedCount = useMemo(() => teams.filter((team) => team.status === "completed").length, [teams]);
   const activeCount = useMemo(() => teams.filter((team) => team.status === "in_progress").length, [teams]);
   const sortedTeams = useMemo(() => [...teams].sort((a, b) => {
@@ -527,10 +531,10 @@ function App() {
                   <form onSubmit={(e) => void handleTeamLogin(e)} className="login-form">
                     <p>Enter either teammate's existing Computer Literacy Day Registration ID. Both students' IDs open the same team.</p>
                     <label htmlFor="registration-id">PARTICIPANT REGISTRATION ID</label>
-                    <div className="code-input-wrap"><KeyRound size={17} /><input id="registration-id" value={registrationId} onChange={(e) => setRegistrationId(e.target.value.trimStart().toUpperCase())} placeholder="E.G. TH-2026-001" maxLength={40} autoComplete="off" /></div>
+                    <div className="code-input-wrap"><KeyRound size={17} /><input id="registration-id" value={registrationId} onChange={(e) => setRegistrationId(e.target.value.trimStart().toUpperCase())} placeholder="E.G. DIQ26-736EBE" maxLength={40} autoComplete="off" /></div>
                     <button type="submit" className="primary-button full" disabled={busy || !registrationId.trim() || !connected}>{busy ? "VERIFYING ID..." : "LOGIN WITH REGISTRATION ID"} <ArrowRight size={16} /></button>
                     {!connected && <small className="muted">Waiting for the organiser to connect the game database.</small>}
-                    <div className="form-note"><LockKeyhole size={13} /> Use only the Registration ID provided during Treasure Hunt registration.</div>
+                    <div className="form-note"><LockKeyhole size={13} /> Use either teammate’s existing Computer Literacy Day Registration ID.</div>
                   </form>
                 )}
               </div>
