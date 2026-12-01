@@ -299,3 +299,229 @@ label { display: block; color: #8fa1ba; font: 500 9px 'DM Mono', monospace; lett
 
 .fixed-start-note { display: flex; align-items: center; gap: 8px; border: 1px solid rgba(85,225,237,.15); background: rgba(85,225,237,.045); border-radius: 4px; color: #8eb5c0; padding: 10px 11px; margin-top: 5px; font-size: 9px; line-height: 1.6; }
 .fixed-start-note svg { color: var(--cyan); flex: 0 0 auto; }
+
+
+/* Mobile-first layout refinements: keep every core action usable on a phone. */
+html, body, #root { width: 100%; min-height: 100%; }
+body { overflow-x: hidden; -webkit-text-size-adjust: 100%; }
+.app-shell, .main-content, .topbar, .footer { min-width: 0; }
+button, .file-button, .nav-link, .admin-tabs button { -webkit-tap-highlight-color: transparent; }
+button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visible {
+  outline: 2px solid var(--cyan);
+  outline-offset: 3px;
+}
+.panel, .admin-card, .access-panel, .how-panel, .table-panel { min-width: 0; }
+.team-table td, .leader-row > *, .checkpoint-row > div { overflow-wrap: anywhere; }
+
+@media (max-width: 900px) {
+  .main-content { padding-right: 22px; padding-left: 22px; }
+  .hero-grid { grid-template-columns: 1fr; gap: 4px; padding-top: 42px; }
+  .hero-copy { max-width: 760px; }
+  .hero-visual { width: min(100%, 520px); height: 320px; margin: 0 auto; transform: none; }
+  .content-grid { grid-template-columns: minmax(0, 1fr); }
+  .side-column { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .admin-grid-two { grid-template-columns: minmax(0, 1fr); }
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+
+@media (max-width: 650px) {
+  .topbar {
+    width: 100%;
+    min-height: 0;
+    padding: 12px 14px 0;
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: 8px;
+    row-gap: 10px;
+  }
+  .brand { min-width: 0; gap: 8px; }
+  .brand-mark { width: 34px; height: 34px; flex: 0 0 34px; border-radius: 9px; }
+  .brand strong { font-size: 15px; }
+  .brand small { font-size: 7px; letter-spacing: .1em; }
+  .connection-pill {
+    min-width: 0;
+    margin: 0;
+    padding: 7px 8px;
+    gap: 6px;
+    font-size: 7px;
+    letter-spacing: .035em;
+    white-space: nowrap;
+  }
+  .top-nav {
+    grid-column: 1 / -1;
+    order: initial;
+    width: calc(100% + 28px);
+    height: 46px;
+    margin: 0 -14px;
+    padding: 0 8px;
+    justify-content: stretch;
+    gap: 2px;
+    overflow: visible;
+    border-top: 1px solid var(--line);
+  }
+  .nav-link {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 7px;
+    font-size: 10px;
+    white-space: nowrap;
+  }
+  .main-content { width: 100%; padding: 0 14px 40px; }
+  .hero-grid { padding: 35px 0 25px; min-height: 0; }
+  .eyebrow { flex-wrap: wrap; gap: 7px; margin-bottom: 17px; font-size: 9px; letter-spacing: .1em; }
+  .eyebrow-tag { margin-left: 2px; padding-left: 8px; font-size: 8px; }
+  .hero-copy h1 { font-size: clamp(37px, 10.5vw, 54px); line-height: 1.02; overflow-wrap: anywhere; }
+  .hero-description { font-size: 12px; line-height: 1.75; margin: 16px 0 19px; }
+  .hero-actions { align-items: stretch; gap: 10px 16px; }
+  .hero-actions .primary-button { flex: 1 1 100%; width: 100%; }
+  .hero-actions .text-button { justify-content: center; min-height: 40px; }
+  .hero-facts { gap: 10px 14px; margin-top: 20px; padding-top: 15px; }
+  .hero-facts div { font-size: 8px; }
+  .hero-visual {
+    width: 100%;
+    height: clamp(230px, 68vw, 285px);
+    margin: 8px auto 0;
+    overflow: hidden;
+  }
+  .orbit-a { width: min(76vw, 290px); height: 125px; }
+  .orbit-b { width: min(62vw, 230px); height: 250px; }
+  .radar-grid { inset: 12px; }
+  .radar-core { width: 118px; height: 118px; }
+  .radar-core svg { width: 46px; height: 46px; }
+  .node-a { left: 0; top: 15%; }
+  .node-b { right: 0; top: 48%; }
+  .node-c { left: 4%; bottom: 7%; }
+  .radar-node { gap: 5px; padding: 6px; }
+  .radar-node small { font-size: 6px; letter-spacing: 0; }
+  .radar-node svg { width: 14px; height: 14px; }
+  .visual-label { top: 1px; right: 2px; font-size: 6px; gap: 5px; }
+  .visual-coordinates { right: 1px; bottom: 1px; font-size: 6px; }
+  .setup-banner { gap: 9px; padding: 12px; }
+  .setup-banner > div { width: calc(100% - 32px); }
+  .setup-banner a { margin-left: 28px; min-height: 35px; }
+  .content-grid { grid-template-columns: minmax(0, 1fr); gap: 13px; }
+  .access-panel, .how-panel, .admin-card { padding: 17px; }
+  .panel-heading { gap: 9px; margin-bottom: 15px; }
+  .panel-heading h2, .admin-card h2, .settings-card h2 { font-size: 20px; }
+  .login-form > p, .admin-card > p { font-size: 12px; line-height: 1.7; }
+  .code-input-wrap { height: 50px; padding: 0 11px; }
+  .code-input-wrap input { font-size: 16px; letter-spacing: .1em; }
+  .primary-button, .secondary-button, .danger-button { min-height: 46px; padding: 0 13px; font-size: 9px; }
+  .full { width: 100%; }
+  .side-column { display: flex; flex-direction: column; gap: 12px; }
+  .team-session { min-height: 0; }
+  .team-welcome { align-items: flex-start; }
+  .team-welcome h3 { font-size: 18px; overflow-wrap: anywhere; }
+  .level-line { align-items: flex-start; gap: 8px; font-size: 8px; }
+  .active-level h3 { font-size: 22px; overflow-wrap: anywhere; }
+  .clue-text { padding: 12px; font-size: 13px; line-height: 1.75; overflow-wrap: anywhere; }
+  .input-with-button { display: grid; grid-template-columns: minmax(0, 1fr); gap: 9px; }
+  .input-with-button input, .admin-login input, .checkpoint-form input, .checkpoint-form textarea {
+    min-height: 48px;
+    height: auto;
+    padding: 12px;
+    font-size: 16px;
+  }
+  .input-with-button .primary-button { width: 100%; min-height: 48px; }
+  .progress-caption { flex-wrap: wrap; gap: 8px; font-size: 7px; }
+  .session-footer { align-items: flex-start; flex-wrap: wrap; padding-top: 12px; }
+  .session-footer span { align-items: flex-start; line-height: 1.55; }
+  .inner-page { padding: 32px 0 18px; min-height: 0; }
+  .page-title, .admin-titlebar { gap: 13px; margin-bottom: 20px; }
+  .page-title { align-items: stretch; }
+  .page-title h1 { font-size: clamp(32px, 9vw, 42px); }
+  .page-title p { font-size: 11px; line-height: 1.65; }
+  .page-title > .secondary-button { width: 100%; }
+  .admin-titlebar { flex-direction: column; align-items: stretch; }
+  .admin-titlebar h1 { font-size: clamp(32px, 9vw, 40px); }
+  .admin-titlebar > .secondary-button { width: 100%; }
+  .leaderboard-head { min-height: 53px; height: auto; padding: 12px; gap: 7px; font-size: 9px; }
+  .leaderboard-head small { font-size: 7px; }
+  .leader-row {
+    grid-template-columns: 26px 14px minmax(0, 1fr) auto;
+    gap: 6px;
+    min-height: 59px;
+    padding: 8px 10px;
+  }
+  .leader-row strong { min-width: 0; font-size: 11px; line-height: 1.35; }
+  .rank-number { font-size: 11px; }
+  .rank-medal { font-size: 11px; }
+  .rank-time { font-size: 10px; white-space: nowrap; }
+  .finish-label { display: none; }
+  .leaderboard-foot { height: auto; min-height: 45px; padding: 10px 12px; flex-wrap: wrap; gap: 7px; font-size: 7px; line-height: 1.5; }
+  .admin-login { width: 100%; max-width: 460px; margin: 10px auto; padding: 21px 17px; }
+  .admin-login h1 { font-size: 34px; }
+  .admin-login form { gap: 8px; }
+  .admin-login input { margin-bottom: 8px; }
+  .admin-tabs {
+    width: 100%;
+    gap: 2px;
+    margin-right: -14px;
+    margin-bottom: 14px;
+    padding-bottom: 1px;
+    overflow-x: auto;
+    overflow-y: hidden;
+    -webkit-overflow-scrolling: touch;
+    scrollbar-width: thin;
+  }
+  .admin-tabs button { min-height: 45px; padding: 11px 12px; font-size: 9px; white-space: nowrap; }
+  .stats-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; }
+  .stat-card { min-width: 0; padding: 12px; }
+  .stat-card small { font-size: 7px; line-height: 1.5; overflow-wrap: anywhere; }
+  .stat-card strong { font-size: 24px; }
+  .admin-grid-two { grid-template-columns: minmax(0, 1fr); gap: 11px; }
+  .table-panel { padding: 15px 12px; margin-top: 12px; }
+  .table-panel .panel-heading { align-items: flex-start; }
+  .table-scroll { max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; -webkit-overflow-scrolling: touch; }
+  .team-table { min-width: 540px; }
+  .team-table th { padding: 11px 8px; font-size: 7px; }
+  .team-table td { padding: 11px 8px; font-size: 9px; }
+  .csv-spec { padding: 11px; }
+  .csv-spec code { font-size: 9px; line-height: 1.7; }
+  .upload-zone { min-height: 145px; padding: 14px; text-align: center; }
+  .upload-zone strong { max-width: 100%; overflow-wrap: anywhere; }
+  .file-button { min-height: 40px; display: inline-flex; align-items: center; justify-content: center; padding: 0 14px; }
+  .warning-note { font-size: 9px; line-height: 1.65; }
+  .checkpoint-row { gap: 8px; }
+  .checkpoint-row p { font-size: 10px; }
+  .start-pill { flex: 0 0 auto; }
+  .setting-row { align-items: flex-start; gap: 12px; padding: 15px 0; }
+  .setting-row > div { min-width: 0; }
+  .setting-row p { font-size: 10px; }
+  .toggle { margin-top: 2px; }
+  .toast {
+    top: max(10px, env(safe-area-inset-top));
+    left: 10px;
+    right: 10px;
+    width: auto;
+    max-width: none;
+    padding: 11px 12px;
+    font-size: 11px;
+  }
+  .footer { padding: 16px 14px 20px; flex-wrap: wrap; gap: 8px 15px; font-size: 7px; line-height: 1.6; }
+}
+
+@media (max-width: 380px) {
+  .topbar { padding-right: 11px; padding-left: 11px; }
+  .top-nav { width: calc(100% + 22px); margin-right: -11px; margin-left: -11px; }
+  .brand strong { font-size: 14px; }
+  .brand small { font-size: 6px; letter-spacing: .08em; }
+  .connection-pill { font-size: 6px; padding: 7px 6px; }
+  .main-content { padding-right: 11px; padding-left: 11px; }
+  .hero-copy h1 { font-size: clamp(34px, 10vw, 39px); }
+  .hero-visual { height: 225px; }
+  .radar-node small { font-size: 5px; }
+  .access-panel, .how-panel, .admin-card { padding: 14px; }
+  .admin-login { padding: 18px 14px; }
+  .leader-row { grid-template-columns: 23px 12px minmax(0, 1fr) auto; gap: 5px; padding-right: 8px; padding-left: 8px; }
+  .rank-time { font-size: 9px; }
+  .stats-grid { gap: 7px; }
+  .stat-card { padding: 10px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
+}
