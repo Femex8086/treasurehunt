@@ -171,15 +171,21 @@ returns jsonb
 language plpgsql security definer
 set search_path = public
 as $$
-declare v_id uuid;
+declare
+  v_id uuid;
+  v_is_start boolean;
 begin
   if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
   if length(trim(coalesce(p_location_name, ''))) = 0 or length(trim(coalesce(p_clue_text, ''))) = 0 then
     raise exception 'Location and clue are required';
   end if;
-  if p_is_start then update public.checkpoint_templates set is_start = false where is_start = true; end if;
+  v_is_start := lower(trim(p_location_name)) = 'canteen';
+  if coalesce(p_is_start, false) and not v_is_start then
+    raise exception 'Canteen must remain the starting checkpoint';
+  end if;
+  if v_is_start then update public.checkpoint_templates set is_start = false where is_start = true; end if;
   insert into public.checkpoint_templates (location_name, clue_text, is_start, is_active)
-  values (trim(p_location_name), trim(p_clue_text), coalesce(p_is_start, false), true)
+  values (trim(p_location_name), trim(p_clue_text), v_is_start, true)
   on conflict (location_name) do update
     set clue_text = excluded.clue_text, is_start = excluded.is_start, is_active = true
   returning id into v_id;
