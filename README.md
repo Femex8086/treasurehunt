@@ -73,15 +73,15 @@ The SQL creates the tables, RLS policies, Registration-ID login/session function
 
 3. **Student login.** Either member can enter their own existing Computer Literacy Day Registration ID on the student page. Both IDs open the same team session; no separate team code or generated access code is created.
 
-2. **Add campus checkpoints.** In Admin → Checkpoints, add at least five active locations. The SQL seeds **Canteen** as the starting point. Keep Canteen marked as Start. Add places such as Library, Computer Lab, Department Area, Auditorium, or other safe campus locations.
+4. **Add campus checkpoints.** In Admin → Checkpoints, add at least five active locations. The SQL seeds **Canteen** as the starting point. Keep Canteen marked as Start. Add places such as Library, Computer Lab, Department Area, Auditorium, or other safe campus locations.
 
-3. **Generate routes.** In Admin → Overview or Checkpoints, select Generate routes. Each eligible team receives a five-level route with Canteen first and the remaining locations shuffled. The downloaded route/code CSV includes the team, level, location, clue, and a unique physical code for that team at that location.
+5. **Generate routes.** In Admin → Overview or Checkpoints, select Generate routes. Each eligible team receives a five-level route with Canteen first and the remaining locations shuffled. The downloaded route/code CSV includes the team, level, location, clue, and a unique physical code for that team at that location.
 
-4. **Prepare physical code slips.** Print or write the generated codes and place each code at the matching location for the matching team. Since codes are team-specific, label slips clearly (for example, team name + code). Do not publish the downloaded code sheet or put answer codes in the clue text.
+6. **Prepare physical code slips.** Print or write the generated codes and place each code at the matching location for the matching team. Since codes are team-specific, label slips clearly (for example, team name + code). Do not publish the downloaded code sheet or put answer codes in the clue text.
 
-5. **Enable the game.** In Admin → Game controls, enable Treasure Hunt when the organisers are ready. Teams sign in with the Registration ID imported from the registration list; they can start only after the game is enabled.
+7. **Enable the game.** In Admin → Game controls, enable Treasure Hunt when the organisers are ready. Either member signs in with their own existing Registration ID; teams can start only after the game is enabled.
 
-6. **Monitor the event.** Admin → Overview and Teams show each team's status, current level, total elapsed time, and per-level duration. The student roster shows imported students and whether they have been assigned to a team. Admin → Leaderboard shows the full roster and level timings. The student-facing leaderboard shows only completed, non-disqualified teams, ordered by lowest total time.
+8. **Monitor the event.** Admin → Overview and Teams show each team's status, current level, total elapsed time, and per-level duration. The student roster shows imported students and whether they have been assigned to a team. Admin → Leaderboard shows the full roster and level timings. The student-facing leaderboard shows only completed, non-disqualified teams, ordered by lowest total time.
 
 ## Game behaviour
 
