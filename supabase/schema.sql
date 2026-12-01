@@ -1,0 +1,577 @@
+-- DIGITAL IQ 2026 — Treasure Hunt
+-- Run the whole file in Supabase SQL Editor after creating your Supabase project.
+-- Student progress is written only through secure RPC functions. Do not expose a service-role key in the browser.
+
+create schema if not exists extensions;
+create extension if not exists pgcrypto with schema extensions;
+
+create table if not exists public.admin_users (
+  user_id uuid primary key references auth.users(id) on delete cascade,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.app_settings (
+  singleton boolean primary key default true check (singleton),
+  game_enabled boolean not null default false,
+  leaderboard_published boolean not null default true,
+  updated_at timestamptz not null default now()
+);
+insert into public.app_settings (singleton) values (true) on conflict (singleton) do nothing;
+
+create table if not exists public.checkpoint_templates (
+  id uuid primary key default gen_random_uuid(),
+  location_name text not null unique,
+  clue_text text not null,
+  is_start boolean not null default false,
+  is_active boolean not null default true,
+  created_at timestamptz not null default now()
+);
+create unique index if not exists checkpoint_one_start_idx
+  on public.checkpoint_templates ((is_start))
+  where is_start = true;
+
+create table if not exists public.teams (
+  id uuid primary key default gen_random_uuid(),
+  team_name text not null,
+  participant_1_name text not null,
+  participant_1_mobile text not null,
+  participant_2_name text not null,
+  participant_2_mobile text not null,
+  access_code_hash text not null unique,
+  current_level integer not null default 0,
+  total_levels integer not null default 0,
+  started_at timestamptz,
+  completed_at timestamptz,
+  is_disqualified boolean not null default false,
+  created_at timestamptz not null default now()
+);
+
+create table if not exists public.team_levels (
+  id uuid primary key default gen_random_uuid(),
+  team_id uuid not null references public.teams(id) on delete cascade,
+  checkpoint_template_id uuid references public.checkpoint_templates(id) on delete set null,
+  level_number integer not null check (level_number > 0),
+  location_name text not null,
+  clue_text text not null,
+  answer_hash text not null,
+  started_at timestamptz,
+  completed_at timestamptz,
+  duration_ms bigint,
+  created_at timestamptz not null default now(),
+  unique (team_id, level_number)
+);
+create index if not exists team_levels_team_order_idx on public.team_levels(team_id, level_number);
+
+create table if not exists public.team_sessions (
+  token_hash text primary key,
+  team_id uuid not null references public.teams(id) on delete cascade,
+  created_at timestamptz not null default now(),
+  expires_at timestamptz not null default (now() + interval '24 hours'),
+  revoked_at timestamptz
+);
+create index if not exists team_sessions_team_idx on public.team_sessions(team_id);
+
+create table if not exists public.team_attempts (
+  id bigint generated always as identity primary key,
+  team_id uuid not null references public.teams(id) on delete cascade,
+  level_number integer not null,
+  is_correct boolean not null,
+  submitted_at timestamptz not null default now()
+);
+create index if not exists team_attempts_team_idx on public.team_attempts(team_id, level_number);
+
+-- No student or public client receives direct table access. RPCs below are the only game interface.
+alter table public.admin_users enable row level security;
+alter table public.app_settings enable row level security;
+alter table public.checkpoint_templates enable row level security;
+alter table public.teams enable row level security;
+alter table public.team_levels enable row level security;
+alter table public.team_sessions enable row level security;
+alter table public.team_attempts enable row level security;
+
+drop policy if exists "Admins manage admin list" on public.admin_users;
+create policy "Admins manage admin list" on public.admin_users
+  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
+
+drop policy if exists "Admins manage settings" on public.app_settings;
+create policy "Admins manage settings" on public.app_settings
+  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
+  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
+
+drop policy if exists "Admins manage checkpoint templates" on public.checkpoint_templates;
+create policy "Admins manage checkpoint templates" on public.checkpoint_templates
+  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
+  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
+
+drop policy if exists "Admins manage teams" on public.teams;
+create policy "Admins manage teams" on public.teams
+  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
+  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
+
+drop policy if exists "Admins manage team levels" on public.team_levels;
+create policy "Admins manage team levels" on public.team_levels
+  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
+  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
+
+drop policy if exists "Admins manage team sessions" on public.team_sessions;
+create policy "Admins manage team sessions" on public.team_sessions
+  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
+  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
+
+drop policy if exists "Admins view team attempts" on public.team_attempts;
+create policy "Admins view team attempts" on public.team_attempts
+  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
+  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
+
+create or replace function public.is_digital_iq_admin()
+returns boolean
+language sql stable security definer
+set search_path = public
+as $$
+  select exists (select 1 from public.admin_users where user_id = auth.uid());
+$$;
+
+create or replace function public.admin_get_settings()
+returns jsonb
+language plpgsql stable security definer
+set search_path = public
+as $$
+declare v_result jsonb;
+begin
+  if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
+  select jsonb_build_object(
+    'game_enabled', game_enabled,
+    'leaderboard_published', leaderboard_published
+  ) into v_result from public.app_settings where singleton = true;
+  return coalesce(v_result, '{}'::jsonb);
+end;
+$$;
+
+create or replace function public.admin_update_settings(
+  p_game_enabled boolean,
+  p_leaderboard_published boolean
+)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $$
+begin
+  if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
+  update public.app_settings
+    set game_enabled = p_game_enabled,
+        leaderboard_published = p_leaderboard_published,
+        updated_at = now()
+  where singleton = true;
+  return jsonb_build_object('ok', true, 'game_enabled', p_game_enabled, 'leaderboard_published', p_leaderboard_published);
+end;
+$$;
+
+create or replace function public.admin_list_checkpoints()
+returns jsonb
+language plpgsql stable security definer
+set search_path = public
+as $$
+begin
+  if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', id, 'location_name', location_name, 'clue_text', clue_text,
+      'is_start', is_start, 'is_active', is_active
+    ) order by is_start desc, created_at)
+    from public.checkpoint_templates
+  ), '[]'::jsonb);
+end;
+$$;
+
+create or replace function public.admin_add_checkpoint(
+  p_location_name text,
+  p_clue_text text,
+  p_is_start boolean default false
+)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $$
+declare v_id uuid;
+begin
+  if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
+  if length(trim(coalesce(p_location_name, ''))) = 0 or length(trim(coalesce(p_clue_text, ''))) = 0 then
+    raise exception 'Location and clue are required';
+  end if;
+  if p_is_start then update public.checkpoint_templates set is_start = false where is_start = true; end if;
+  insert into public.checkpoint_templates (location_name, clue_text, is_start, is_active)
+  values (trim(p_location_name), trim(p_clue_text), coalesce(p_is_start, false), true)
+  on conflict (location_name) do update
+    set clue_text = excluded.clue_text, is_start = excluded.is_start, is_active = true
+  returning id into v_id;
+  return jsonb_build_object('ok', true, 'id', v_id);
+end;
+$$;
+
+create or replace function public.admin_import_teams(p_teams jsonb)
+returns jsonb
+language plpgsql security definer
+set search_path = public, extensions
+as $$
+declare
+  v_item jsonb;
+  v_code text;
+  v_id uuid;
+  v_result jsonb := '[]'::jsonb;
+begin
+  if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
+  if jsonb_typeof(p_teams) <> 'array' then raise exception 'Expected an array of teams'; end if;
+
+  for v_item in select value from jsonb_array_elements(p_teams)
+  loop
+    if nullif(trim(v_item->>'team_name'), '') is null
+      or nullif(trim(v_item->>'participant_1_name'), '') is null
+      or nullif(trim(v_item->>'participant_1_mobile'), '') is null
+      or nullif(trim(v_item->>'participant_2_name'), '') is null
+      or nullif(trim(v_item->>'participant_2_mobile'), '') is null then
+      raise exception 'Every team must contain two participants with names and mobile numbers';
+    end if;
+    v_code := upper(trim(coalesce(v_item->>'access_code', '')));
+    if length(v_code) < 8 then raise exception 'Each team access code must contain at least 8 characters'; end if;
+
+    insert into public.teams (
+      team_name, participant_1_name, participant_1_mobile,
+      participant_2_name, participant_2_mobile, access_code_hash
+    ) values (
+      trim(v_item->>'team_name'), trim(v_item->>'participant_1_name'), trim(v_item->>'participant_1_mobile'),
+      trim(v_item->>'participant_2_name'), trim(v_item->>'participant_2_mobile'),
+      encode(extensions.digest(v_code, 'sha256'), 'hex')
+    ) returning id into v_id;
+
+    v_result := v_result || jsonb_build_array(jsonb_build_object(
+      'team_id', v_id,
+      'team_name', trim(v_item->>'team_name'),
+      'access_code', v_code
+    ));
+  end loop;
+  return v_result;
+end;
+$$;
+
+create or replace function public.admin_generate_routes(p_levels_per_team integer default 5)
+returns jsonb
+language plpgsql security definer
+set search_path = public, extensions
+as $$
+declare
+  v_team record;
+  v_point record;
+  v_start public.checkpoint_templates%rowtype;
+  v_level integer;
+  v_code text;
+  v_result jsonb := '[]'::jsonb;
+  v_count integer;
+begin
+  if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
+  if p_levels_per_team < 2 or p_levels_per_team > 20 then raise exception 'Levels must be between 2 and 20'; end if;
+
+  select * into v_start from public.checkpoint_templates
+  where is_active = true and is_start = true limit 1;
+  if not found then raise exception 'Mark Canteen as the starting checkpoint before generating routes'; end if;
+
+  select count(*) into v_count from public.checkpoint_templates where is_active = true;
+  if v_count < p_levels_per_team then
+    raise exception 'Add at least % active checkpoints, including Canteen', p_levels_per_team;
+  end if;
+
+  for v_team in select * from public.teams where started_at is null and not is_disqualified order by created_at
+  loop
+    delete from public.team_levels where team_id = v_team.id;
+    v_level := 1;
+
+    v_code := upper(encode(extensions.gen_random_bytes(4), 'hex'));
+    insert into public.team_levels (team_id, checkpoint_template_id, level_number, location_name, clue_text, answer_hash)
+    values (v_team.id, v_start.id, v_level, v_start.location_name, v_start.clue_text,
+      encode(extensions.digest(v_code, 'sha256'), 'hex'));
+    v_result := v_result || jsonb_build_array(jsonb_build_object(
+      'team_name', v_team.team_name, 'team_id', v_team.id, 'level_number', v_level,
+      'location_name', v_start.location_name, 'clue_text', v_start.clue_text, 'physical_code', v_code
+    ));
+
+    for v_point in
+      select * from public.checkpoint_templates
+      where is_active = true and id <> v_start.id
+      order by random()
+      limit (p_levels_per_team - 1)
+    loop
+      v_level := v_level + 1;
+      v_code := upper(encode(extensions.gen_random_bytes(4), 'hex'));
+      insert into public.team_levels (team_id, checkpoint_template_id, level_number, location_name, clue_text, answer_hash)
+      values (v_team.id, v_point.id, v_level, v_point.location_name, v_point.clue_text,
+        encode(extensions.digest(v_code, 'sha256'), 'hex'));
+      v_result := v_result || jsonb_build_array(jsonb_build_object(
+        'team_name', v_team.team_name, 'team_id', v_team.id, 'level_number', v_level,
+        'location_name', v_point.location_name, 'clue_text', v_point.clue_text, 'physical_code', v_code
+      ));
+    end loop;
+    update public.teams set current_level = 0, total_levels = p_levels_per_team where id = v_team.id;
+  end loop;
+
+  return v_result;
+end;
+$$;
+
+create or replace function public.team_get_state(p_session_token text)
+returns jsonb
+language plpgsql stable security definer
+set search_path = public, extensions
+as $$
+declare
+  v_team public.teams%rowtype;
+  v_level public.team_levels%rowtype;
+  v_enabled boolean;
+begin
+  select t.* into v_team
+  from public.team_sessions s
+  join public.teams t on t.id = s.team_id
+  where s.token_hash = encode(extensions.digest(coalesce(p_session_token, ''), 'sha256'), 'hex')
+    and s.revoked_at is null and s.expires_at > now();
+  if not found then raise exception 'Your team session has expired. Sign in again with your team code.'; end if;
+
+  select game_enabled into v_enabled from public.app_settings where singleton = true;
+  if v_team.current_level > 0 and v_team.current_level <= v_team.total_levels then
+    select * into v_level from public.team_levels
+    where team_id = v_team.id and level_number = v_team.current_level;
+  end if;
+
+  return jsonb_build_object(
+    'team_id', v_team.id,
+    'team_name', v_team.team_name,
+    'participant_1_name', v_team.participant_1_name,
+    'participant_2_name', v_team.participant_2_name,
+    'is_started', v_team.started_at is not null,
+    'is_completed', v_team.completed_at is not null,
+    'current_level', v_team.current_level,
+    'total_levels', v_team.total_levels,
+    'location_name', case when v_team.started_at is not null and v_team.completed_at is null then v_level.location_name else null end,
+    'clue_text', case when v_team.started_at is not null and v_team.completed_at is null then v_level.clue_text else null end,
+    'started_at', v_team.started_at,
+    'completed_at', v_team.completed_at,
+    'elapsed_seconds', case when v_team.started_at is not null then floor(extract(epoch from (coalesce(v_team.completed_at, now()) - v_team.started_at))) else null end,
+    'level_started_at', v_level.started_at,
+    'game_enabled', coalesce(v_enabled, false)
+  );
+end;
+$$;
+
+create or replace function public.team_login(p_code text)
+returns jsonb
+language plpgsql security definer
+set search_path = public, extensions
+as $$
+declare
+  v_team public.teams%rowtype;
+  v_token text;
+begin
+  if length(trim(coalesce(p_code, ''))) < 8 then
+    return jsonb_build_object('ok', false, 'message', 'Enter the full team access code issued by the organiser.');
+  end if;
+  select * into v_team from public.teams
+  where access_code_hash = encode(extensions.digest(upper(trim(p_code)), 'sha256'), 'hex')
+    and not is_disqualified;
+  if not found then
+    return jsonb_build_object('ok', false, 'message', 'Invalid team code. Check the code shared by the organiser.');
+  end if;
+  v_token := encode(extensions.gen_random_bytes(32), 'hex');
+  insert into public.team_sessions (token_hash, team_id, expires_at)
+  values (encode(extensions.digest(v_token, 'sha256'), 'hex'), v_team.id, now() + interval '24 hours');
+  return jsonb_build_object('ok', true, 'session_token', v_token, 'state', public.team_get_state(v_token));
+end;
+$$;
+
+create or replace function public.team_start(p_session_token text)
+returns jsonb
+language plpgsql security definer
+set search_path = public, extensions
+as $$
+declare
+  v_team_id uuid;
+  v_team public.teams%rowtype;
+  v_enabled boolean;
+begin
+  select team_id into v_team_id from public.team_sessions
+  where token_hash = encode(extensions.digest(coalesce(p_session_token, ''), 'sha256'), 'hex')
+    and revoked_at is null and expires_at > now();
+  if not found then raise exception 'Invalid or expired team session'; end if;
+
+  select game_enabled into v_enabled from public.app_settings where singleton = true;
+  if not coalesce(v_enabled, false) then raise exception 'The organiser has not enabled the Treasure Hunt yet'; end if;
+
+  select * into v_team from public.teams where id = v_team_id for update;
+  if v_team.completed_at is not null then return public.team_get_state(p_session_token); end if;
+  if v_team.started_at is null then
+    if not exists (select 1 from public.team_levels where team_id = v_team_id and level_number = 1) then
+      raise exception 'Your route has not been prepared. Please contact the event coordinator.';
+    end if;
+    update public.teams set started_at = now(), current_level = 1 where id = v_team_id;
+    update public.team_levels set started_at = now() where team_id = v_team_id and level_number = 1;
+  end if;
+  return public.team_get_state(p_session_token);
+end;
+$$;
+
+create or replace function public.team_submit_answer(p_session_token text, p_answer text)
+returns jsonb
+language plpgsql security definer
+set search_path = public, extensions
+as $$
+declare
+  v_team_id uuid;
+  v_team public.teams%rowtype;
+  v_level public.team_levels%rowtype;
+  v_enabled boolean;
+  v_now timestamptz := now();
+begin
+  select team_id into v_team_id from public.team_sessions
+  where token_hash = encode(extensions.digest(coalesce(p_session_token, ''), 'sha256'), 'hex')
+    and revoked_at is null and expires_at > now();
+  if not found then raise exception 'Invalid or expired team session'; end if;
+
+  select game_enabled into v_enabled from public.app_settings where singleton = true;
+  if not coalesce(v_enabled, false) then raise exception 'The organiser has paused the Treasure Hunt'; end if;
+
+  select * into v_team from public.teams where id = v_team_id for update;
+  if v_team.started_at is null then raise exception 'Start the hunt before submitting a checkpoint code'; end if;
+  if v_team.completed_at is not null then return jsonb_build_object('ok', false, 'message', 'Your team has already completed the hunt.'); end if;
+
+  select * into v_level from public.team_levels
+  where team_id = v_team_id and level_number = v_team.current_level
+  for update;
+  if not found then raise exception 'The current checkpoint is unavailable. Contact the coordinator.'; end if;
+
+  if encode(extensions.digest(upper(trim(coalesce(p_answer, ''))), 'sha256'), 'hex') <> v_level.answer_hash then
+    insert into public.team_attempts (team_id, level_number, is_correct) values (v_team_id, v_team.current_level, false);
+    return jsonb_build_object('ok', false, 'message', 'Incorrect code. Recheck the physical checkpoint and try again.');
+  end if;
+
+  update public.team_levels
+    set completed_at = v_now,
+        duration_ms = greatest(0, floor(extract(epoch from (v_now - coalesce(started_at, v_now))) * 1000)::bigint)
+  where id = v_level.id;
+  insert into public.team_attempts (team_id, level_number, is_correct) values (v_team_id, v_team.current_level, true);
+
+  if v_team.current_level >= v_team.total_levels then
+    update public.teams set completed_at = v_now where id = v_team_id;
+    return jsonb_build_object('ok', true, 'message', 'Final checkpoint verified. Treasure Hunt completed!', 'state', public.team_get_state(p_session_token));
+  else
+    update public.teams set current_level = current_level + 1 where id = v_team_id;
+    update public.team_levels set started_at = v_now
+      where team_id = v_team_id and level_number = v_team.current_level + 1;
+    return jsonb_build_object('ok', true, 'message', 'Checkpoint verified. Your next clue is unlocked.', 'state', public.team_get_state(p_session_token));
+  end if;
+end;
+$$;
+
+create or replace function public.public_leaderboard()
+returns jsonb
+language plpgsql stable security definer
+set search_path = public
+as $$
+declare v_published boolean;
+begin
+  select leaderboard_published into v_published from public.app_settings where singleton = true;
+  if not coalesce(v_published, false) then return '[]'::jsonb; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'rank', ranked.rank_number,
+      'team_id', ranked.id,
+      'team_name', ranked.team_name,
+      'total_seconds', ranked.total_seconds,
+      'completed_at', ranked.completed_at
+    ) order by ranked.total_seconds asc, ranked.completed_at asc)
+    from (
+      select t.id, t.team_name, t.completed_at,
+        floor(extract(epoch from (t.completed_at - t.started_at)))::integer as total_seconds,
+        row_number() over (order by t.completed_at - t.started_at asc, t.completed_at asc) as rank_number
+      from public.teams t
+      where t.completed_at is not null and t.started_at is not null and not t.is_disqualified
+    ) ranked
+  ), '[]'::jsonb);
+end;
+$$;
+
+create or replace function public.admin_list_teams()
+returns jsonb
+language plpgsql stable security definer
+set search_path = public
+as $$
+begin
+  if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'id', t.id,
+      'team_name', t.team_name,
+      'participant_1_name', t.participant_1_name,
+      'participant_2_name', t.participant_2_name,
+      'status', case
+        when t.is_disqualified then 'disqualified'
+        when t.completed_at is not null then 'completed'
+        when t.started_at is not null then 'in_progress'
+        else 'registered'
+      end,
+      'current_level', t.current_level,
+      'total_levels', t.total_levels,
+      'total_seconds', case when t.started_at is not null then floor(extract(epoch from (coalesce(t.completed_at, now()) - t.started_at)))::integer else null end,
+      'levels', coalesce((
+        select jsonb_agg(jsonb_build_object(
+          'level_number', l.level_number,
+          'location_name', l.location_name,
+          'duration_seconds', case when l.duration_ms is not null then floor(l.duration_ms / 1000.0)::integer else null end,
+          'completed_at', l.completed_at
+        ) order by l.level_number)
+        from public.team_levels l where l.team_id = t.id
+      ), '[]'::jsonb)
+    ) order by t.created_at desc)
+    from public.teams t
+  ), '[]'::jsonb);
+end;
+$$;
+
+-- Function access: anonymous users can use only the code-based game RPCs and public leaderboard.
+revoke all on function public.is_digital_iq_admin() from public, anon, authenticated;
+revoke all on function public.admin_get_settings() from public, anon;
+revoke all on function public.admin_update_settings(boolean, boolean) from public, anon;
+revoke all on function public.admin_list_checkpoints() from public, anon;
+revoke all on function public.admin_add_checkpoint(text, text, boolean) from public, anon;
+revoke all on function public.admin_import_teams(jsonb) from public, anon;
+revoke all on function public.admin_generate_routes(integer) from public, anon;
+revoke all on function public.admin_list_teams() from public, anon;
+revoke all on function public.team_get_state(text) from public;
+revoke all on function public.team_login(text) from public;
+revoke all on function public.team_start(text) from public;
+revoke all on function public.team_submit_answer(text, text) from public;
+revoke all on function public.public_leaderboard() from public;
+
+grant execute on function public.admin_get_settings() to authenticated;
+grant execute on function public.admin_update_settings(boolean, boolean) to authenticated;
+grant execute on function public.admin_list_checkpoints() to authenticated;
+grant execute on function public.admin_add_checkpoint(text, text, boolean) to authenticated;
+grant execute on function public.admin_import_teams(jsonb) to authenticated;
+grant execute on function public.admin_generate_routes(integer) to authenticated;
+grant execute on function public.admin_list_teams() to authenticated;
+grant execute on function public.team_get_state(text) to anon, authenticated;
+grant execute on function public.team_login(text) to anon, authenticated;
+grant execute on function public.team_start(text) to anon, authenticated;
+grant execute on function public.team_submit_answer(text, text) to anon, authenticated;
+grant execute on function public.public_leaderboard() to anon, authenticated;
+
+-- Seed the opening checkpoint. Add the remaining campus locations in the admin panel.
+insert into public.checkpoint_templates (location_name, clue_text, is_start, is_active)
+values (
+  'Canteen',
+  'I am the campus pause between two chapters. No lecture is delivered here, yet almost every student arrives when the bell releases them. Find the place where a break is served.',
+  true,
+  true
+)
+on conflict (location_name) do update
+set clue_text = excluded.clue_text, is_start = true, is_active = true;
+
+-- After creating your admin user in Supabase Authentication, promote it with:
+-- insert into public.admin_users (user_id)
+-- select id from auth.users where email = 'your-admin-email@example.com'
+-- on conflict (user_id) do nothing;
