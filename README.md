@@ -63,11 +63,15 @@ The SQL creates the tables, RLS policies, Registration-ID login/session function
 
 ## Event setup workflow
 
-1. **Import eligible teams.** In Admin → Teams & import, upload a CSV with these exact headers:
+1. **Import registered students.** In Admin → Teams & import, upload the student CSV exported from the Computer Literacy Day registration portal. It must use these headers:
 
-   `registration_id, team_name, participant_1_name, participant_1_mobile, participant_2_name, participant_2_mobile`
+   `registration_id, full_name, mobile, department, year`
 
-   Use the same Registration ID already issued by your Treasure Hunt registration system. There must be exactly two participants per team. Do not include an admission-number column. No additional access code is generated; students sign in with this existing Registration ID. Re-uploading the same Registration ID updates that team instead of creating a duplicate. The importer accepts standard UTF-8 CSV exports (including Excel UTF-8 BOM files), and rejects incomplete rows or duplicate Registration IDs. When a student enters the ID, the website fetches the saved team name and both participant names from the imported roster.
+   Each CSV row represents one student. Registration ID, full name and mobile are required; department and year may be blank. Re-importing the same Registration ID updates that student's details without removing an existing team assignment. The importer accepts standard UTF-8 CSV files, including Excel UTF-8 BOM exports, and rejects incomplete rows or duplicate Registration IDs.
+
+2. **Create two-member teams.** Search the imported roster, choose exactly two different unassigned students, optionally enter a team name, and select **Create two-member team**. The default team name is the two students' names. A student can belong to only one Treasure Hunt team.
+
+3. **Student login.** Either member can enter their own existing Computer Literacy Day Registration ID on the student page. Both IDs open the same team session; no separate team code or generated access code is created.
 
 2. **Add campus checkpoints.** In Admin → Checkpoints, add at least five active locations. The SQL seeds **Canteen** as the starting point. Keep Canteen marked as Start. Add places such as Library, Computer Lab, Department Area, Auditorium, or other safe campus locations.
 
@@ -77,12 +81,12 @@ The SQL creates the tables, RLS policies, Registration-ID login/session function
 
 5. **Enable the game.** In Admin → Game controls, enable Treasure Hunt when the organisers are ready. Teams sign in with the Registration ID imported from the registration list; they can start only after the game is enabled.
 
-6. **Monitor the event.** Admin → Overview and Teams show each team's status, current level, total elapsed time, and per-level duration. Admin → Leaderboard shows the full roster and level timings. The student-facing leaderboard shows only completed, non-disqualified teams, ordered by lowest total time.
+6. **Monitor the event.** Admin → Overview and Teams show each team's status, current level, total elapsed time, and per-level duration. The student roster shows imported students and whether they have been assigned to a team. Admin → Leaderboard shows the full roster and level timings. The student-facing leaderboard shows only completed, non-disqualified teams, ordered by lowest total time.
 
 ## Game behaviour
 
 - Canteen is Level 01 for every team; later checkpoints are randomized per team.
-- Each team signs in using its existing Registration ID. Every generated team/checkpoint has its own physical answer code.
+- Each student signs in with their own existing Registration ID; either of the two member IDs opens the shared team session. No separate team login code is generated. Every generated team/checkpoint has its own physical answer code.
 - The student browser stores only an opaque session token. The database stores a hash of that token. The Registration ID is checked server-side against the imported team roster.
 - Starting the hunt is one-time. Refreshing, closing the browser, or signing back in restores the server-side current checkpoint.
 - Previous checkpoints are not replayable: submissions are validated only against the team's current level on the server.
