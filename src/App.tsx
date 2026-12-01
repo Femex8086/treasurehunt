@@ -128,7 +128,6 @@ function App() {
   const [leaderboardPublished, setLeaderboardPublished] = useState(true);
   const [checkpointName, setCheckpointName] = useState("");
   const [checkpointClue, setCheckpointClue] = useState("");
-  const [checkpointIsStart, setCheckpointIsStart] = useState(false);
   const [csvFile, setCsvFile] = useState<File | null>(null);
 
   const isAdminView = view === "admin";
@@ -332,11 +331,10 @@ function App() {
       await rpc("admin_add_checkpoint", {
         p_location_name: checkpointName.trim(),
         p_clue_text: checkpointClue.trim(),
-        p_is_start: checkpointIsStart,
+        p_is_start: false,
       });
       setCheckpointName("");
       setCheckpointClue("");
-      setCheckpointIsStart(false);
       await refreshAdminData();
       showNotice("success", "Checkpoint saved.");
     } catch (error) {
@@ -548,7 +546,7 @@ function App() {
                 {adminTab === "checkpoints" && (
                   <div className="admin-grid-two align-start">
                     <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">ROUTE DESIGN</span><h2>Add checkpoint</h2></div><MapPin size={20} /></div>
-                      <form className="checkpoint-form" onSubmit={(e) => void addCheckpoint(e)}><label>LOCATION NAME</label><input value={checkpointName} onChange={(e) => setCheckpointName(e.target.value)} placeholder="e.g. Library" required /><label>CLUE SHOWN TO TEAMS</label><textarea value={checkpointClue} onChange={(e) => setCheckpointClue(e.target.value)} placeholder="Write a challenging clue that leads to this location..." rows={5} required /><label className="checkbox-line"><input type="checkbox" checked={checkpointIsStart} onChange={(e) => setCheckpointIsStart(e.target.checked)} /> Set as starting checkpoint (Canteen)</label><button className="primary-button" type="submit" disabled={busy}>SAVE CHECKPOINT <Check size={15} /></button></form>
+                      <form className="checkpoint-form" onSubmit={(e) => void addCheckpoint(e)}><label>LOCATION NAME</label><input value={checkpointName} onChange={(e) => setCheckpointName(e.target.value)} placeholder="e.g. Library" required /><label>CLUE SHOWN TO TEAMS</label><textarea value={checkpointClue} onChange={(e) => setCheckpointClue(e.target.value)} placeholder="Write a challenging clue that leads to this location..." rows={5} required /><div className="fixed-start-note"><MapPin size={14} /> Canteen is permanently fixed as Level 01 for every team.</div><button className="primary-button" type="submit" disabled={busy}>SAVE CHECKPOINT <Check size={15} /></button></form>
                       <div className="warning-note"><ShieldCheck size={16} /><span>Keep the answer code hidden. Randomized routes generate a different physical code for each team at every checkpoint.</span></div>
                     </div>
                     <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">AVAILABLE LOCATIONS</span><h2>Checkpoint library</h2></div><span className="count-pill">{checkpoints.length}</span></div>
