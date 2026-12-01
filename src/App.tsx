@@ -34,6 +34,7 @@ type Leader = {
 };
 type TeamRow = {
   id: string;
+  registration_id?: string;
   team_name: string;
   participant_1_name?: string;
   participant_2_name?: string;
@@ -602,7 +603,7 @@ function TeamTable({ teams, detailed = false }: { teams: TeamRow[]; detailed?: b
   if (!teams.length) return <div className="empty-small">No teams have been imported yet.</div>;
   return (
     <div className="table-scroll"><table className="team-table"><thead><tr><th>TEAM</th><th>STATUS</th><th>PROGRESS</th><th>TOTAL TIME</th>{detailed && <th>LEVEL TIMINGS</th>}</tr></thead><tbody>
-      {teams.map((team) => <tr key={team.id}><td><b>{team.team_name}</b><small>{team.participant_1_name || "Participant 1"} & {team.participant_2_name || "Participant 2"}</small></td><td><span className={`status-tag ${team.status === "completed" ? "done" : team.status === "in_progress" ? "running" : "waiting"}`}>{team.status || "registered"}</span></td><td>{team.current_level || 0} / {team.total_levels || 0}</td><td className="mono">{prettyTime(team.total_seconds)}</td>{detailed && <td><div className="level-times">{(team.levels || []).map((level) => <span key={level.level_number}>L{level.level_number}: {prettyTime(level.duration_seconds)}</span>)}</div></td>}</tr>)}
+      {teams.map((team) => <tr key={team.id}><td><b>{team.team_name}</b><small>ID: {team.registration_id || "legacy record"}</small><small>{team.participant_1_name || "Participant 1"} & {team.participant_2_name || "Participant 2"}</small></td><td><span className={`status-tag ${team.status === "completed" ? "done" : team.status === "in_progress" ? "running" : "waiting"}`}>{team.status || "registered"}</span></td><td>{team.current_level || 0} / {team.total_levels || 0}</td><td className="mono">{prettyTime(team.total_seconds)}</td>{detailed && <td><div className="level-times">{(team.levels || []).map((level) => <span key={level.level_number}>L{level.level_number}: {prettyTime(level.duration_seconds)}</span>)}</div></td>}</tr>)}
     </tbody></table></div>
   );
 }
