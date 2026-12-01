@@ -306,8 +306,7 @@ $$;
 create or replace function public.admin_import_students(p_students jsonb)
 returns jsonb
 language plpgsql security definer
-set search_path = public
-as $
+set search_path = publicas $import_students$
 declare
   v_item jsonb;
   v_registration_id text;
@@ -360,12 +359,11 @@ begin
 
   return jsonb_build_object('ok', true, 'imported_count', v_count);
 end;
-$;
+$import_students$;
 create or replace function public.admin_list_students()
 returns jsonb
 language plpgsql stable security definer
-set search_path = public
-as $
+set search_path = publicas $list_students$
 begin
   if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
   return coalesce((
@@ -383,15 +381,14 @@ begin
     left join public.teams t on t.id = s.team_id
   ), '[]'::jsonb);
 end;
-$;
+$list_students$;
 create or replace function public.admin_create_team_from_students(
   p_registration_ids text[],
   p_team_name text default null
 )
 returns jsonb
 language plpgsql security definer
-set search_path = public
-as $
+set search_path = publicas $create_student_team$
 declare
   v_registration_1 text;
   v_registration_2 text;
@@ -457,7 +454,7 @@ begin
     'participant_2_registration_id', v_registration_2
   );
 end;
-$;
+$create_student_team$;
 create or replace function public.admin_generate_routes(p_levels_per_team integer default 5)
 returns jsonb
 language plpgsql security definer
