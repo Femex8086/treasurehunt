@@ -387,7 +387,7 @@ begin
   join public.teams t on t.id = s.team_id
   where s.token_hash = encode(digest(coalesce(p_session_token, ''), 'sha256'), 'hex')
     and s.revoked_at is null and s.expires_at > now();
-  if not found then raise exception 'Your team session has expired. Sign in again with your team code.'; end if;
+  if not found then raise exception 'Your team session has expired. Sign in again with your Registration ID.'; end if;
 
   select game_enabled into v_enabled from public.app_settings where singleton = true;
   if v_team.current_level > 0 and v_team.current_level <= v_team.total_levels then
