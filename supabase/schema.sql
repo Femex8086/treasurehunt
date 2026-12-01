@@ -361,7 +361,6 @@ begin
   return jsonb_build_object('ok', true, 'imported_count', v_count);
 end;
 $;
-
 create or replace function public.admin_list_students()
 returns jsonb
 language plpgsql stable security definer
@@ -385,7 +384,6 @@ begin
   ), '[]'::jsonb);
 end;
 $;
-
 create or replace function public.admin_create_team_from_students(
   p_registration_ids text[],
   p_team_name text default null
@@ -460,7 +458,6 @@ begin
   );
 end;
 $;
-
 create or replace function public.admin_generate_routes(p_levels_per_team integer default 5)
 returns jsonb
 language plpgsql security definer
