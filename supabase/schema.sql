@@ -32,12 +32,15 @@ create unique index if not exists checkpoint_one_start_idx
 
 create table if not exists public.teams (
   id uuid primary key default gen_random_uuid(),
+  registration_id text,
   team_name text not null,
   participant_1_name text not null,
   participant_1_mobile text not null,
   participant_2_name text not null,
   participant_2_mobile text not null,
-  access_code_hash text not null unique,
+  -- Nullable legacy column retained so this schema upgrades an earlier test setup.
+  -- New teams authenticate with registration_id; no extra access code is generated.
+  access_code_hash text unique,
   current_level integer not null default 0,
   total_levels integer not null default 0,
   started_at timestamptz,
@@ -45,6 +48,13 @@ create table if not exists public.teams (
   is_disqualified boolean not null default false,
   created_at timestamptz not null default now()
 );
+
+-- Upgrade an earlier schema that used generated access codes.
+alter table public.teams add column if not exists registration_id text;
+alter table public.teams alter column access_code_hash drop not null;
+create unique index if not exists teams_registration_id_unique_idx
+  on public.teams (upper(trim(registration_id)))
+  where registration_id is not null and length(trim(registration_id)) > 0;
 
 create table if not exists public.team_levels (
   id uuid primary key default gen_random_uuid(),
@@ -200,7 +210,7 @@ set search_path = public, extensions
 as $$
 declare
   v_item jsonb;
-  v_code text;
+  v_registration_id text;
   v_id uuid;
   v_result jsonb := '[]'::jsonb;
 begin
@@ -209,29 +219,31 @@ begin
 
   for v_item in select value from jsonb_array_elements(p_teams)
   loop
+    v_registration_id := upper(trim(coalesce(v_item->>'registration_id', '')));
+    if length(v_registration_id) = 0 then
+      raise exception 'Every team must have its existing Registration ID';
+    end if;
     if nullif(trim(v_item->>'team_name'), '') is null
       or nullif(trim(v_item->>'participant_1_name'), '') is null
       or nullif(trim(v_item->>'participant_1_mobile'), '') is null
       or nullif(trim(v_item->>'participant_2_name'), '') is null
       or nullif(trim(v_item->>'participant_2_mobile'), '') is null then
-      raise exception 'Every team must contain two participants with names and mobile numbers';
+      raise exception 'Every team must contain exactly two participants with names and mobile numbers';
     end if;
-    v_code := upper(trim(coalesce(v_item->>'access_code', '')));
-    if length(v_code) < 8 then raise exception 'Each team access code must contain at least 8 characters'; end if;
 
     insert into public.teams (
-      team_name, participant_1_name, participant_1_mobile,
-      participant_2_name, participant_2_mobile, access_code_hash
+      registration_id, team_name, participant_1_name, participant_1_mobile,
+      participant_2_name, participant_2_mobile
     ) values (
-      trim(v_item->>'team_name'), trim(v_item->>'participant_1_name'), trim(v_item->>'participant_1_mobile'),
-      trim(v_item->>'participant_2_name'), trim(v_item->>'participant_2_mobile'),
-      encode(digest(v_code, 'sha256'), 'hex')
+      v_registration_id, trim(v_item->>'team_name'),
+      trim(v_item->>'participant_1_name'), trim(v_item->>'participant_1_mobile'),
+      trim(v_item->>'participant_2_name'), trim(v_item->>'participant_2_mobile')
     ) returning id into v_id;
 
     v_result := v_result || jsonb_build_array(jsonb_build_object(
       'team_id', v_id,
-      'team_name', trim(v_item->>'team_name'),
-      'access_code', v_code
+      'registration_id', v_registration_id,
+      'team_name', trim(v_item->>'team_name')
     ));
   end loop;
   return v_result;
@@ -376,7 +388,8 @@ begin
 end;
 $$;
 
-create or replace function public.team_login(p_code text)
+drop function if exists public.team_login(text);
+create function public.team_login(p_registration_id text)
 returns jsonb
 language plpgsql security definer
 set search_path = public, extensions
@@ -384,15 +397,17 @@ as $$
 declare
   v_team public.teams%rowtype;
   v_token text;
+  v_registration_id text := upper(trim(coalesce(p_registration_id, '')));
 begin
-  if length(trim(coalesce(p_code, ''))) < 8 then
-    return jsonb_build_object('ok', false, 'message', 'Enter the full team access code issued by the organiser.');
+  if length(v_registration_id) = 0 then
+    return jsonb_build_object('ok', false, 'message', 'Enter your team Registration ID.');
   end if;
   select * into v_team from public.teams
-  where access_code_hash = encode(digest(upper(trim(p_code)), 'sha256'), 'hex')
-    and not is_disqualified;
+  where upper(trim(registration_id)) = v_registration_id
+    and not is_disqualified
+  limit 1;
   if not found then
-    return jsonb_build_object('ok', false, 'message', 'Invalid team code. Check the code shared by the organiser.');
+    return jsonb_build_object('ok', false, 'message', 'Registration ID not found. Check the ID on your Treasure Hunt registration.');
   end if;
   v_token := encode(gen_random_bytes(32), 'hex');
   insert into public.team_sessions (token_hash, team_id, expires_at)
@@ -549,7 +564,7 @@ begin
 end;
 $$;
 
--- Function access: anonymous users can use only the code-based game RPCs and public leaderboard.
+-- Function access: anonymous users can use only Registration-ID-based game RPCs and the public leaderboard.
 revoke all on function public.is_digital_iq_admin() from public, anon, authenticated;
 revoke all on function public.admin_get_settings() from public, anon;
 revoke all on function public.admin_update_settings(boolean, boolean) from public, anon;
