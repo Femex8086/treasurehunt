@@ -623,7 +623,17 @@ begin
     )
   limit 1;
   if not found then
-    return jsonb_build_object('ok', false, 'message', 'Registration ID not found. Check your Computer Literacy Day registration ID.');
+    if exists (
+      select 1 from public.registered_students s
+      where upper(trim(s.registration_id)) = v_registration_id
+        and s.team_id is null
+    ) then
+      return jsonb_build_object(
+        'ok', false,
+        'message', 'Registration ID found, but this student has not been assigned to a Treasure Hunt team yet. Please contact the organiser.'
+      );
+    end if;
+    return jsonb_build_object('ok', false, 'message', 'Registration ID not found. Check your Computer Literacy Day registration ID or ask the organiser to import the student CSV.');
   end if;
   v_token := encode(gen_random_bytes(32), 'hex');
   insert into public.team_sessions (token_hash, team_id, expires_at)
