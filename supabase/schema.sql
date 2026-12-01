@@ -90,6 +90,14 @@ alter table public.team_levels enable row level security;
 alter table public.team_sessions enable row level security;
 alter table public.team_attempts enable row level security;
 
+drop policy if exists "Admins manage admin list" on public.admin_users;
+drop policy if exists "Admins manage settings" on public.app_settings;
+drop policy if exists "Admins manage checkpoint templates" on public.checkpoint_templates;
+drop policy if exists "Admins manage teams" on public.teams;
+drop policy if exists "Admins manage team levels" on public.team_levels;
+drop policy if exists "Admins manage team sessions" on public.team_sessions;
+drop policy if exists "Admins view team attempts" on public.team_attempts;
+
 revoke all on table public.admin_users, public.app_settings, public.checkpoint_templates,
   public.teams, public.team_levels, public.team_sessions, public.team_attempts
 from anon, authenticated;
@@ -211,7 +219,7 @@ begin
     ) values (
       trim(v_item->>'team_name'), trim(v_item->>'participant_1_name'), trim(v_item->>'participant_1_mobile'),
       trim(v_item->>'participant_2_name'), trim(v_item->>'participant_2_mobile'),
-      encode(extensions.digest(v_code, 'sha256'), 'hex')
+      encode(digest(v_code, 'sha256'), 'hex')
     ) returning id into v_id;
 
     v_result := v_result || jsonb_build_array(jsonb_build_object(
@@ -290,10 +298,10 @@ begin
 
     v_level := 1;
 
-    v_code := upper(encode(extensions.gen_random_bytes(4), 'hex'));
+    v_code := upper(encode(gen_random_bytes(4), 'hex'));
     insert into public.team_levels (team_id, checkpoint_template_id, level_number, location_name, clue_text, answer_hash)
     values (v_team.id, v_start.id, v_level, v_start.location_name, v_start.clue_text,
-      encode(extensions.digest(v_code, 'sha256'), 'hex'));
+      encode(digest(v_code, 'sha256'), 'hex'));
     v_result := v_result || jsonb_build_array(jsonb_build_object(
       'team_name', v_team.team_name, 'team_id', v_team.id, 'level_number', v_level,
       'location_name', v_start.location_name, 'clue_text', v_start.clue_text, 'physical_code', v_code
@@ -303,10 +311,10 @@ begin
     loop
       select * into v_point from public.checkpoint_templates where id = v_point_id;
       v_level := v_level + 1;
-      v_code := upper(encode(extensions.gen_random_bytes(4), 'hex'));
+      v_code := upper(encode(gen_random_bytes(4), 'hex'));
       insert into public.team_levels (team_id, checkpoint_template_id, level_number, location_name, clue_text, answer_hash)
       values (v_team.id, v_point.id, v_level, v_point.location_name, v_point.clue_text,
-        encode(extensions.digest(v_code, 'sha256'), 'hex'));
+        encode(digest(v_code, 'sha256'), 'hex'));
       v_result := v_result || jsonb_build_array(jsonb_build_object(
         'team_name', v_team.team_name, 'team_id', v_team.id, 'level_number', v_level,
         'location_name', v_point.location_name, 'clue_text', v_point.clue_text, 'physical_code', v_code
@@ -332,7 +340,7 @@ begin
   select t.* into v_team
   from public.team_sessions s
   join public.teams t on t.id = s.team_id
-  where s.token_hash = encode(extensions.digest(coalesce(p_session_token, ''), 'sha256'), 'hex')
+  where s.token_hash = encode(digest(coalesce(p_session_token, ''), 'sha256'), 'hex')
     and s.revoked_at is null and s.expires_at > now();
   if not found then raise exception 'Your team session has expired. Sign in again with your team code.'; end if;
 
@@ -375,14 +383,14 @@ begin
     return jsonb_build_object('ok', false, 'message', 'Enter the full team access code issued by the organiser.');
   end if;
   select * into v_team from public.teams
-  where access_code_hash = encode(extensions.digest(upper(trim(p_code)), 'sha256'), 'hex')
+  where access_code_hash = encode(digest(upper(trim(p_code)), 'sha256'), 'hex')
     and not is_disqualified;
   if not found then
     return jsonb_build_object('ok', false, 'message', 'Invalid team code. Check the code shared by the organiser.');
   end if;
-  v_token := encode(extensions.gen_random_bytes(32), 'hex');
+  v_token := encode(gen_random_bytes(32), 'hex');
   insert into public.team_sessions (token_hash, team_id, expires_at)
-  values (encode(extensions.digest(v_token, 'sha256'), 'hex'), v_team.id, now() + interval '24 hours');
+  values (encode(digest(v_token, 'sha256'), 'hex'), v_team.id, now() + interval '24 hours');
   return jsonb_build_object('ok', true, 'session_token', v_token, 'state', public.team_get_state(v_token));
 end;
 $$;
@@ -398,7 +406,7 @@ declare
   v_enabled boolean;
 begin
   select team_id into v_team_id from public.team_sessions
-  where token_hash = encode(extensions.digest(coalesce(p_session_token, ''), 'sha256'), 'hex')
+  where token_hash = encode(digest(coalesce(p_session_token, ''), 'sha256'), 'hex')
     and revoked_at is null and expires_at > now();
   if not found then raise exception 'Invalid or expired team session'; end if;
 
@@ -431,7 +439,7 @@ declare
   v_now timestamptz := now();
 begin
   select team_id into v_team_id from public.team_sessions
-  where token_hash = encode(extensions.digest(coalesce(p_session_token, ''), 'sha256'), 'hex')
+  where token_hash = encode(digest(coalesce(p_session_token, ''), 'sha256'), 'hex')
     and revoked_at is null and expires_at > now();
   if not found then raise exception 'Invalid or expired team session'; end if;
 
@@ -447,7 +455,7 @@ begin
   for update;
   if not found then raise exception 'The current checkpoint is unavailable. Contact the coordinator.'; end if;
 
-  if encode(extensions.digest(upper(trim(coalesce(p_answer, ''))), 'sha256'), 'hex') <> v_level.answer_hash then
+  if encode(digest(upper(trim(coalesce(p_answer, ''))), 'sha256'), 'hex') <> v_level.answer_hash then
     insert into public.team_attempts (team_id, level_number, is_correct) values (v_team_id, v_team.current_level, false);
     return jsonb_build_object('ok', false, 'message', 'Incorrect code. Recheck the physical checkpoint and try again.');
   end if;
@@ -567,7 +575,7 @@ grant execute on function public.public_leaderboard() to anon, authenticated;
 insert into public.checkpoint_templates (location_name, clue_text, is_start, is_active)
 values (
   'Canteen',
-  'I am the campus pause between two chapters. No lecture is delivered here, yet almost every student arrives when the bell releases them. Find the place where a break is served.',
+  'I sit between two deadlines, yet I am not part of any timetable. I trade coins for fuel, turn short intervals into long conversations, and send the campus back to its next chapter. Find the place that serves a pause without teaching a lesson.',
   true,
   true
 )
