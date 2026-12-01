@@ -194,14 +194,15 @@ function App() {
       });
     }
     if (supabase) {
-      void supabase.auth.getSession().then(async ({ data }) => {
+      const supabaseClient = supabase;
+      void supabaseClient.auth.getSession().then(async ({ data }) => {
         if (!data.session) return;
         try {
           await refreshAdminData();
           setAdminSignedIn(true);
         } catch (error) {
           setAdminSignedIn(false);
-          await supabase.auth.signOut();
+          await supabaseClient.auth.signOut();
           showNotice("error", describeAdminAccessError(error));
         }
       });
