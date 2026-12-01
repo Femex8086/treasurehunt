@@ -306,7 +306,8 @@ $$;
 create or replace function public.admin_import_students(p_students jsonb)
 returns jsonb
 language plpgsql security definer
-set search_path = publicas $import_students$
+set search_path = public
+as $import_students$
 declare
   v_item jsonb;
   v_registration_id text;
@@ -363,7 +364,8 @@ $import_students$;
 create or replace function public.admin_list_students()
 returns jsonb
 language plpgsql stable security definer
-set search_path = publicas $list_students$
+set search_path = public
+as $list_students$
 begin
   if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
   return coalesce((
@@ -388,7 +390,8 @@ create or replace function public.admin_create_team_from_students(
 )
 returns jsonb
 language plpgsql security definer
-set search_path = publicas $create_student_team$
+set search_path = public
+as $create_student_team$
 declare
   v_registration_1 text;
   v_registration_2 text;
