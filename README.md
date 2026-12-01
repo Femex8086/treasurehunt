@@ -59,15 +59,15 @@ npm run preview
 
 6. Add the project URL and publishable key to `.env.local`, then restart `npm run dev`.
 
-The SQL creates the tables, RLS policies, student-code session functions, level timer functions, randomized route generator, admin functions, and public leaderboard function.
+The SQL creates the tables, RLS policies, Registration-ID login/session functions, level timer functions, randomized route generator, admin functions, and public leaderboard function.
 
 ## Event setup workflow
 
 1. **Import eligible teams.** In Admin → Teams & import, upload a CSV with these exact headers:
 
-   `team_name, participant_1_name, participant_1_mobile, participant_2_name, participant_2_mobile`
+   `registration_id, team_name, participant_1_name, participant_1_mobile, participant_2_name, participant_2_mobile`
 
-   There must be exactly two participants per team. Do not include an admission-number column. Download the generated access-code CSV immediately and share each code privately with its registered team.
+   Use the same Registration ID already issued by your Treasure Hunt registration system. There must be exactly two participants per team. Do not include an admission-number column. No additional access code is generated; students sign in with this existing Registration ID. Re-uploading the same Registration ID updates that team instead of creating a duplicate.
 
 2. **Add campus checkpoints.** In Admin → Checkpoints, add at least five active locations. The SQL seeds **Canteen** as the starting point. Keep Canteen marked as Start. Add places such as Library, Computer Lab, Department Area, Auditorium, or other safe campus locations.
 
@@ -75,15 +75,15 @@ The SQL creates the tables, RLS policies, student-code session functions, level 
 
 4. **Prepare physical code slips.** Print or write the generated codes and place each code at the matching location for the matching team. Since codes are team-specific, label slips clearly (for example, team name + code). Do not publish the downloaded code sheet or put answer codes in the clue text.
 
-5. **Enable the game.** In Admin → Game controls, enable Treasure Hunt when the organisers are ready. Teams sign in with their special code; they can start only after the game is enabled.
+5. **Enable the game.** In Admin → Game controls, enable Treasure Hunt when the organisers are ready. Teams sign in with the Registration ID imported from the registration list; they can start only after the game is enabled.
 
 6. **Monitor the event.** Admin → Overview and Teams show each team's status, current level, total elapsed time, and per-level duration. Admin → Leaderboard shows the full roster and level timings. The student-facing leaderboard shows only completed, non-disqualified teams, ordered by lowest total time.
 
 ## Game behaviour
 
 - Canteen is Level 01 for every team; later checkpoints are randomized per team.
-- Every team gets a unique access code and each generated team/checkpoint has its own physical answer code.
-- The student browser stores only an opaque session token. The database stores a hash of that token and a hash of the team's access code.
+- Each team signs in using its existing Registration ID. Every generated team/checkpoint has its own physical answer code.
+- The student browser stores only an opaque session token. The database stores a hash of that token. The Registration ID is checked server-side against the imported team roster.
 - Starting the hunt is one-time. Refreshing, closing the browser, or signing back in restores the server-side current checkpoint.
 - Previous checkpoints are not replayable: submissions are validated only against the team's current level on the server.
 - Each level's timer begins when the previous level is accepted. The database stores the duration for that level; team total time runs from first Start to final completion.
@@ -117,7 +117,7 @@ Cloudflare Workers build variables are distinct from Worker runtime variables. T
 
 - Test the full flow with at least two test teams before importing the final registration list.
 - Generate routes only after checkpoints are final. Generating routes again replaces routes for teams that have **not started**; teams already started keep their current route.
-- Keep access-code and route/code CSV files private. The route export contains the physical codes that students must discover.
+- Keep route/code CSV files private. The route export contains the physical codes that students must discover. Since Registration ID is used as the team login credential, share it only with that team.
 - Place code slips only in safe, permitted campus areas. Do not use electrical rooms, rooftops, restricted areas, or locations that require students to climb or disturb classes.
 - The current session lifetime is 24 hours. Change the interval in the `team_login` SQL function if your event needs a longer window.
 - The route generator randomizes routes per team. With a limited number of campus checkpoints, two teams can occasionally receive the same order by chance; each team still receives different physical codes.
