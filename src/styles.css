@@ -525,3 +525,53 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { scroll-behavior: auto !important; animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; }
 }
+
+
+/* Student roster import and two-person team builder */
+.roster-counts {
+  display: flex; flex-wrap: wrap; gap: 9px; margin: 16px 0;
+}
+.roster-counts span {
+  display: inline-flex; align-items: center; gap: 6px;
+  padding: 8px 10px; border: 1px solid var(--line);
+  border-radius: 5px; background: rgba(85,225,237,.035);
+  color: #8fa2bb; font: 500 9px 'DM Mono', monospace;
+}
+.roster-counts b { color: var(--cyan); font-size: 12px; }
+.team-builder {
+  min-width: 0; margin-top: 19px; padding: 18px;
+  border: 1px solid rgba(85,225,237,.17); border-radius: 7px;
+  background: rgba(3,10,20,.32);
+}
+.team-builder > p { color: #899ab0; font-size: 11px; line-height: 1.7; }
+.student-search, .student-select-grid select {
+  display: block; width: 100%; min-width: 0; min-height: 46px;
+  margin: 0 0 15px; padding: 10px 12px;
+  border: 1px solid rgba(111,145,179,.27); border-radius: 5px;
+  background: rgba(4,11,21,.72); color: #f1f7ff; font: 500 12px 'Manrope', sans-serif;
+}
+.student-select-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.student-select-grid > div { min-width: 0; }
+.student-select-grid select { appearance: auto; color-scheme: dark; }
+.student-select-grid select option { background: #101b2d; color: #edf3ff; }
+.optional-label { color: #647b96; font-size: 8px; letter-spacing: .06em; }
+.selected-students {
+  display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: 0 0 14px;
+}
+.selected-students span {
+  min-width: 0; padding: 9px 10px; border: 1px solid var(--line);
+  border-radius: 4px; background: rgba(85,225,237,.035); color: #8fb0bb;
+  font-size: 10px; overflow-wrap: anywhere;
+}
+.student-table { min-width: 720px; }
+.student-table td { vertical-align: top; }
+
+@media (max-width: 650px) {
+  .team-builder { padding: 14px; margin-top: 15px; }
+  .student-select-grid { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .student-search, .student-select-grid select { min-height: 48px; font-size: 16px; }
+  .selected-students { grid-template-columns: minmax(0, 1fr); }
+  .roster-counts { gap: 7px; }
+  .roster-counts span { flex: 1 1 135px; justify-content: center; font-size: 8px; }
+  .student-table { min-width: 680px; }
+}
