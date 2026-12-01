@@ -537,6 +537,7 @@ begin
   return coalesce((
     select jsonb_agg(jsonb_build_object(
       'id', t.id,
+      'registration_id', t.registration_id,
       'team_name', t.team_name,
       'participant_1_name', t.participant_1_name,
       'participant_2_name', t.participant_2_name,
