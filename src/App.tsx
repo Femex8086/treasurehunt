@@ -95,6 +95,30 @@ function parseCSV(text: string): string[][] {
   return rows;
 }
 
+function readErrorMessage(error: unknown): string {
+  if (error instanceof Error) return error.message;
+  if (error && typeof error === "object" && "message" in error) {
+    const message = (error as { message?: unknown }).message;
+    if (typeof message === "string" && message.trim()) return message;
+  }
+  return "An unexpected error occurred.";
+}
+
+function describeAdminAccessError(error: unknown): string {
+  const message = readErrorMessage(error);
+  const lower = message.toLowerCase();
+  if (lower.includes("administrator access required") || lower.includes("admin_users")) {
+    return "Your Supabase login is valid, but this account is not promoted as an administrator yet. Run the admin promotion SQL from the README in Supabase SQL Editor.";
+  }
+  if (lower.includes("could not find the function") || lower.includes("does not exist") || lower.includes("schema cache")) {
+    return "The Treasure Hunt database schema may not be installed yet. Run supabase/schema.sql in your Supabase SQL Editor, then try again.";
+  }
+  if (lower.includes("invalid login credentials")) {
+    return "Incorrect admin email or password. Check the user under Supabase Authentication → Users.";
+  }
+  return `Admin access check failed: ${message}`;
+}
+
 function makeAccessCode() {
   const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   const bytes = new Uint8Array(8);
@@ -170,10 +194,15 @@ function App() {
       });
     }
     if (supabase) {
-      void supabase.auth.getSession().then(({ data }) => {
-        if (data.session) {
+      void supabase.auth.getSession().then(async ({ data }) => {
+        if (!data.session) return;
+        try {
+          await refreshAdminData();
           setAdminSignedIn(true);
-          void refreshAdminData().catch(() => undefined);
+        } catch (error) {
+          setAdminSignedIn(false);
+          await supabase.auth.signOut();
+          showNotice("error", describeAdminAccessError(error));
         }
       });
     }
@@ -256,15 +285,19 @@ function App() {
     event.preventDefault();
     if (!supabase) return showNotice("error", "Connect Supabase before using the admin panel.");
     setBusy(true);
+    setAdminSignedIn(false);
     try {
       const { error } = await supabase.auth.signInWithPassword({ email: adminEmail.trim(), password: adminPassword });
       if (error) throw error;
+      // Do not show the admin dashboard until the server confirms this user has admin privileges.
+      await refreshAdminData();
       setAdminSignedIn(true);
       setAdminPassword("");
-      await refreshAdminData();
       showNotice("success", "Admin session authenticated.");
     } catch (error) {
-      showNotice("error", error instanceof Error ? error.message : "Admin sign-in failed.");
+      setAdminSignedIn(false);
+      await supabase.auth.signOut();
+      showNotice("error", describeAdminAccessError(error));
     } finally { setBusy(false); }
   };
 
