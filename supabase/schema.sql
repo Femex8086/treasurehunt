@@ -608,7 +608,7 @@ declare
   v_registration_id text := upper(trim(coalesce(p_registration_id, '')));
 begin
   if length(v_registration_id) = 0 then
-    return jsonb_build_object('ok', false, 'message', 'Enter your team Registration ID.');
+    return jsonb_build_object('ok', false, 'message', 'Enter your Computer Literacy Day Registration ID.');
   end if;
   select t.* into v_team
   from public.teams t
@@ -623,7 +623,7 @@ begin
     )
   limit 1;
   if not found then
-    return jsonb_build_object('ok', false, 'message', 'Registration ID not found. Check the ID on your Treasure Hunt registration.');
+    return jsonb_build_object('ok', false, 'message', 'Registration ID not found. Check your Computer Literacy Day registration ID.');
   end if;
   v_token := encode(gen_random_bytes(32), 'hex');
   insert into public.team_sessions (token_hash, team_id, expires_at)
