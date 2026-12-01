@@ -184,10 +184,9 @@ function App() {
 
   useEffect(() => {
     if (!connected) return;
-    const channel = supabase!.channel("public-leaderboard")
-      .on("postgres_changes", { event: "*", schema: "public", table: "teams" }, () => void refreshLeaderboard())
-      .subscribe();
-    return () => { void supabase!.removeChannel(channel); };
+    // Poll the public RPC: it works without exposing team rows through public table policies.
+    const interval = window.setInterval(() => void refreshLeaderboard(), 15000);
+    return () => window.clearInterval(interval);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [connected]);
 
@@ -365,7 +364,13 @@ function App() {
 
   const completedCount = useMemo(() => teams.filter((team) => team.status === "completed").length, [teams]);
   const activeCount = useMemo(() => teams.filter((team) => team.status === "in_progress").length, [teams]);
-  const sortedTeams = useMemo(() => [...teams].sort((a, b) => (b.total_seconds ?? 0) - (a.total_seconds ?? 0)), [teams]);
+  const sortedTeams = useMemo(() => [...teams].sort((a, b) => {
+    const aDone = a.status === "completed" ? 0 : 1;
+    const bDone = b.status === "completed" ? 0 : 1;
+    if (aDone !== bDone) return aDone - bDone;
+    if (aDone === 0) return (a.total_seconds ?? Number.MAX_SAFE_INTEGER) - (b.total_seconds ?? Number.MAX_SAFE_INTEGER);
+    return (b.current_level ?? 0) - (a.current_level ?? 0);
+  }), [teams]);
 
   return (
     <div className="app-shell">
