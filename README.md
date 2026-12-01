@@ -90,12 +90,28 @@ The SQL creates the tables, RLS policies, student-code session functions, level 
 - Disabling the game blocks new starts and answer submissions without deleting saved progress.
 - The public leaderboard can be hidden from the Admin settings.
 
-## Deploy to Cloudflare Pages
+## Deploy to Cloudflare Workers Builds
 
-- Build command: `npm run build`
-- Build output directory: `dist`
-- Add `VITE_SUPABASE_URL` and `VITE_SUPABASE_PUBLISHABLE_KEY` under **Settings → Environment variables** for both Preview and Production as needed.
-- Trigger a new deployment after changing environment variables.
+This repo is configured as a Vite single-page app served with Cloudflare Workers Static Assets. The Wrangler configuration is in `wrangler.jsonc` and points to `./dist`, with SPA fallback enabled.
+
+1. In Cloudflare, open **Workers & Pages → Create application → Workers** and connect the GitHub repository `Femex8086/treasurehunt`.
+2. Select the `main` production branch.
+3. Set the build command to `npm run build`.
+4. Set the deploy command to `npx wrangler deploy`.
+5. Add these values under **Build variables and secrets** (they must be available during the Vite build because Vite embeds them into the frontend bundle):
+
+   ```env
+   VITE_SUPABASE_URL=https://YOUR_PROJECT_REF.supabase.co
+   VITE_SUPABASE_PUBLISHABLE_KEY=sb_publishable_YOUR_PUBLIC_KEY
+   ```
+
+6. Save and deploy. If Cloudflare asks to configure or update the project, review the proposed change. This repo already includes `wrangler.jsonc`, so the Worker deploy configuration should use the committed file.
+7. The Worker deployment will provide a `workers.dev` URL. Open that URL after the deployment succeeds.
+
+For this Vite client, the Supabase URL and publishable key are build-time public configuration. Do not put a Supabase service-role or secret key in build variables or the browser bundle.
+
+Cloudflare Workers build variables are distinct from Worker runtime variables. This project reads `VITE_*` values while Vite builds; adding them only as runtime Worker variables will not configure the frontend.
+
 
 ## Important notes before event day
 
