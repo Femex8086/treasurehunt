@@ -12,6 +12,8 @@ type TeamState = {
   team_name?: string;
   participant_1_name?: string;
   participant_2_name?: string;
+  participant_1_name?: string;
+  participant_2_name?: string;
   is_started?: boolean;
   is_completed?: boolean;
   current_level?: number;
@@ -223,7 +225,7 @@ function App() {
     setBusy(true);
     try {
       const result = await rpc<{ ok?: boolean; session_token?: string; state?: TeamState; message?: string }>("team_login", { p_registration_id: registrationId.trim() });
-      if (!result?.ok || !result.session_token) throw new Error(result?.message || "That team code could not be verified.");
+      if (!result?.ok || !result.session_token) throw new Error(result?.message || "That Registration ID could not be verified.");
       sessionStorage.setItem("digital-iq-team-session", result.session_token);
       setSessionToken(result.session_token);
       setTeamState(result.state || null);
@@ -308,20 +310,25 @@ function App() {
     try {
       const rows = parseCSV(await csvFile.text());
       if (rows.length < 2) throw new Error("CSV must include a header row and at least one team.");
-      const headers = rows[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]+/g, "_"));
+      const headers = rows[0].map((h) => h.replace(/^\uFEFF/, "").toLowerCase().replace(/[^a-z0-9]+/g, "_"));
       const required = ["registration_id", "team_name", "participant_1_name", "participant_1_mobile", "participant_2_name", "participant_2_mobile"];
       const index = (key: string) => headers.indexOf(key);
       const missing = required.filter((key) => index(key) < 0);
       if (missing.length) throw new Error("Missing CSV columns: " + missing.join(", "));
-      const batch = rows.slice(1).map((row) => ({
-        registration_id: (row[index("registration_id")] || "").trim().toUpperCase(),
-        team_name: (row[index("team_name")] || "").trim(),
-        participant_1_name: (row[index("participant_1_name")] || "").trim(),
-        participant_1_mobile: (row[index("participant_1_mobile")] || "").trim(),
-        participant_2_name: (row[index("participant_2_name")] || "").trim(),
-        participant_2_mobile: (row[index("participant_2_mobile")] || "").trim(),
-      })).filter((r) => r.registration_id && r.team_name && r.participant_1_name && r.participant_1_mobile && r.participant_2_name && r.participant_2_mobile);
-      if (!batch.length) throw new Error("No valid teams found. Every row needs a registration ID and exactly two participants.");
+      const batch = rows.slice(1).map((row, rowIndex) => {
+        const team = {
+          registration_id: (row[index("registration_id")] || "").trim().toUpperCase(),
+          team_name: (row[index("team_name")] || "").trim(),
+          participant_1_name: (row[index("participant_1_name")] || "").trim(),
+          participant_1_mobile: (row[index("participant_1_mobile")] || "").trim(),
+          participant_2_name: (row[index("participant_2_name")] || "").trim(),
+          participant_2_mobile: (row[index("participant_2_mobile")] || "").trim(),
+        };
+        const missingFields = required.filter((key) => !team[key as keyof typeof team]);
+        if (missingFields.length) throw new Error(`CSV data row ${rowIndex + 1} is missing: ${missingFields.join(", ")}.`);
+        return team;
+      });
+      if (!batch.length) throw new Error("The CSV contains no team rows.");
       const ids = batch.map((team) => team.registration_id);
       if (new Set(ids).size !== ids.length) throw new Error("The CSV contains duplicate registration IDs. Each team must have a unique registration ID.");
       await rpc<Array<Record<string, unknown>>>("admin_import_teams", { p_teams: batch });
@@ -450,7 +457,7 @@ function App() {
                 <div className="panel-heading"><div><span className="section-kicker">AUTHORIZED TEAMS ONLY</span><h2>Team access</h2></div><span className="icon-square"><KeyRound size={18} /></span></div>
                 {teamState ? (
                   <div className="team-session">
-                    <div className="team-welcome"><span className="success-icon"><Check size={16} /></span><div><small>ACCESS VERIFIED</small><h3>{teamState.team_name || "Your team"}</h3></div></div>
+                    <div className="team-welcome"><span className="success-icon"><Check size={16} /></span><div><small>ACCESS VERIFIED · REGISTRATION MATCHED</small><h3>{teamState.team_name || "Your team"}</h3><small>{[teamState.participant_1_name, teamState.participant_2_name].filter(Boolean).join(" + ")}</small></div></div>
                     {teamState.is_completed ? (
                       <div className="completed-state"><Trophy size={28} /><h3>Hunt completed!</h3><p>Your time has been recorded. Check the leaderboard for your rank.</p><button className="secondary-button" onClick={handleTeamLogout}>EXIT SESSION</button></div>
                     ) : !teamState.is_started ? (
