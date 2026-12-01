@@ -119,13 +119,6 @@ function describeAdminAccessError(error: unknown): string {
   return `Admin access check failed: ${message}`;
 }
 
-function makeAccessCode() {
-  const chars = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
-  const bytes = new Uint8Array(8);
-  crypto.getRandomValues(bytes);
-  return Array.from(bytes, (b) => chars[b % chars.length]).join("");
-}
-
 async function rpc<T = unknown>(name: string, args: Record<string, unknown> = {}): Promise<T> {
   if (!supabase) throw new Error("Supabase is not connected yet. Add your project URL and anon key.");
   const { data, error } = await supabase.rpc(name, args);
@@ -138,7 +131,7 @@ function App() {
   const [notice, setNotice] = useState<{ type: "success" | "error" | "info"; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [leaderboard, setLeaderboard] = useState<Leader[]>([]);
-  const [teamCode, setTeamCode] = useState("");
+  const [registrationId, setRegistrationId] = useState("");
   const [sessionToken, setSessionToken] = useState(() => sessionStorage.getItem("digital-iq-team-session") || "");
   const [teamState, setTeamState] = useState<TeamState | null>(null);
   const [answer, setAnswer] = useState("");
@@ -228,12 +221,12 @@ function App() {
     event.preventDefault();
     setBusy(true);
     try {
-      const result = await rpc<{ ok?: boolean; session_token?: string; state?: TeamState; message?: string }>("team_login", { p_code: teamCode.trim() });
+      const result = await rpc<{ ok?: boolean; session_token?: string; state?: TeamState; message?: string }>("team_login", { p_registration_id: registrationId.trim() });
       if (!result?.ok || !result.session_token) throw new Error(result?.message || "That team code could not be verified.");
       sessionStorage.setItem("digital-iq-team-session", result.session_token);
       setSessionToken(result.session_token);
       setTeamState(result.state || null);
-      setTeamCode("");
+      setRegistrationId("");
       showNotice("success", "Team access verified. Your hunt is ready.");
     } catch (error) {
       showNotice("error", error instanceof Error ? error.message : "Unable to sign in.");
@@ -315,28 +308,24 @@ function App() {
       const rows = parseCSV(await csvFile.text());
       if (rows.length < 2) throw new Error("CSV must include a header row and at least one team.");
       const headers = rows[0].map((h) => h.toLowerCase().replace(/[^a-z0-9]+/g, "_"));
-      const required = ["team_name", "participant_1_name", "participant_1_mobile", "participant_2_name", "participant_2_mobile"];
+      const required = ["registration_id", "team_name", "participant_1_name", "participant_1_mobile", "participant_2_name", "participant_2_mobile"];
       const index = (key: string) => headers.indexOf(key);
       const missing = required.filter((key) => index(key) < 0);
       if (missing.length) throw new Error("Missing CSV columns: " + missing.join(", "));
       const batch = rows.slice(1).map((row) => ({
-        team_name: row[index("team_name")] || "",
-        participant_1_name: row[index("participant_1_name")] || "",
-        participant_1_mobile: row[index("participant_1_mobile")] || "",
-        participant_2_name: row[index("participant_2_name")] || "",
-        participant_2_mobile: row[index("participant_2_mobile")] || "",
-        access_code: makeAccessCode(),
-      })).filter((r) => r.team_name && r.participant_1_name && r.participant_2_name);
-      if (!batch.length) throw new Error("No valid teams found in the CSV.");
-      const inserted = await rpc<Array<Record<string, unknown>>>("admin_import_teams", { p_teams: batch });
-      const codeRows = Array.isArray(inserted) ? inserted : [];
-      if (codeRows.length) {
-        downloadCSV(codeRows, "digital-iq-team-access-codes.csv");
-      } else {
-        downloadCSV(batch.map(({ team_name, access_code }) => ({ team_name, access_code })), "digital-iq-team-access-codes.csv");
-      }
+        registration_id: (row[index("registration_id")] || "").trim().toUpperCase(),
+        team_name: (row[index("team_name")] || "").trim(),
+        participant_1_name: (row[index("participant_1_name")] || "").trim(),
+        participant_1_mobile: (row[index("participant_1_mobile")] || "").trim(),
+        participant_2_name: (row[index("participant_2_name")] || "").trim(),
+        participant_2_mobile: (row[index("participant_2_mobile")] || "").trim(),
+      })).filter((r) => r.registration_id && r.team_name && r.participant_1_name && r.participant_1_mobile && r.participant_2_name && r.participant_2_mobile);
+      if (!batch.length) throw new Error("No valid teams found. Every row needs a registration ID and exactly two participants.");
+      const ids = batch.map((team) => team.registration_id);
+      if (new Set(ids).size !== ids.length) throw new Error("The CSV contains duplicate registration IDs. Each team must have a unique registration ID.");
+      await rpc<Array<Record<string, unknown>>>("admin_import_teams", { p_teams: batch });
       await refreshAdminData();
-      showNotice("success", `${batch.length} team(s) imported. The access-code CSV has been downloaded; keep it private.`);
+      showNotice("success", `${batch.length} team(s) imported. Students can sign in using the registration IDs from your CSV.`);
       setCsvFile(null);
     } catch (error) {
       showNotice("error", error instanceof Error ? error.message : "CSV import failed.");
@@ -482,12 +471,12 @@ function App() {
                   </div>
                 ) : (
                   <form onSubmit={(e) => void handleTeamLogin(e)} className="login-form">
-                    <p>Enter the unique access code issued to your registered two-member team by the event coordinator.</p>
-                    <label htmlFor="team-code">TEAM ACCESS CODE</label>
-                    <div className="code-input-wrap"><KeyRound size={17} /><input id="team-code" value={teamCode} onChange={(e) => setTeamCode(e.target.value.toUpperCase())} placeholder="E.G. 8KQ4M2PX" maxLength={16} autoComplete="off" /></div>
-                    <button type="submit" className="primary-button full" disabled={busy || !teamCode.trim() || !connected}>{busy ? "VERIFYING CODE..." : "VERIFY & CONTINUE"} <ArrowRight size={16} /></button>
+                    <p>Enter the Registration ID assigned to your registered two-member Treasure Hunt team.</p>
+                    <label htmlFor="registration-id">TEAM REGISTRATION ID</label>
+                    <div className="code-input-wrap"><KeyRound size={17} /><input id="registration-id" value={registrationId} onChange={(e) => setRegistrationId(e.target.value.trimStart().toUpperCase())} placeholder="E.G. TH-2026-001" maxLength={40} autoComplete="off" /></div>
+                    <button type="submit" className="primary-button full" disabled={busy || !registrationId.trim() || !connected}>{busy ? "VERIFYING ID..." : "LOGIN WITH REGISTRATION ID"} <ArrowRight size={16} /></button>
                     {!connected && <small className="muted">Waiting for the organiser to connect the game database.</small>}
-                    <div className="form-note"><LockKeyhole size={13} /> Codes are private. Do not share your team access code.</div>
+                    <div className="form-note"><LockKeyhole size={13} /> Use only the Registration ID provided during Treasure Hunt registration.</div>
                   </form>
                 )}
               </div>
@@ -569,11 +558,11 @@ function App() {
                 )}
                 {adminTab === "teams" && (
                   <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">REGISTRATION MANAGEMENT</span><h2>Bulk team import</h2></div><Upload size={20} /></div>
-                    <p>Upload a CSV containing only registered Treasure Hunt teams. Every row must contain exactly two participants. Unique access codes are generated and downloaded after import.</p>
-                    <div className="csv-spec"><b>Required CSV headers</b><code>team_name, participant_1_name, participant_1_mobile, participant_2_name, participant_2_mobile</code><button className="text-button" onClick={() => downloadCSV([{team_name:"Team Alpha",participant_1_name:"Student One",participant_1_mobile:"9876543210",participant_2_name:"Student Two",participant_2_mobile:"9876543211"}], "treasure-hunt-import-template.csv")}><Download size={14} /> DOWNLOAD TEMPLATE</button></div>
+                    <p>Upload the registered Treasure Hunt teams. Each row must include the existing Registration ID and exactly two participants. Students will use that same Registration ID to log in; no extra access code is created.</p>
+                    <div className="csv-spec"><b>Required CSV headers</b><code>registration_id, team_name, participant_1_name, participant_1_mobile, participant_2_name, participant_2_mobile</code><button className="text-button" onClick={() => downloadCSV([{registration_id:"TH-2026-001",team_name:"Team Alpha",participant_1_name:"Student One",participant_1_mobile:"9876543210",participant_2_name:"Student Two",participant_2_mobile:"9876543211"}], "treasure-hunt-import-template.csv")}><Download size={14} /> DOWNLOAD TEMPLATE</button></div>
                     <div className="upload-zone"><Upload size={25} /><strong>{csvFile ? csvFile.name : "Choose registered teams CSV"}</strong><small>CSV format · one row per two-member team</small><label className="file-button">BROWSE FILE<input type="file" accept=".csv,text/csv" onChange={(e) => setCsvFile(e.target.files?.[0] || null)} /></label></div>
-                    <button className="primary-button" onClick={() => void importTeams()} disabled={busy || !csvFile}>IMPORT TEAMS & GENERATE CODES <ArrowRight size={15} /></button>
-                    <div className="warning-note"><ShieldCheck size={16} /><span>Access codes are shown only in the downloaded file. Share each code privately with its registered team.</span></div>
+                    <button className="primary-button" onClick={() => void importTeams()} disabled={busy || !csvFile}>IMPORT REGISTERED TEAMS <ArrowRight size={15} /></button>
+                    <div className="warning-note"><ShieldCheck size={16} /><span>Registration IDs are imported exactly from your registration list. Share each team’s own Registration ID with that team.</span></div>
                     <div className="table-panel embedded"><div className="panel-heading"><div><span className="section-kicker">TEAM ROSTER</span><h2>Imported teams ({teams.length})</h2></div><button className="mini-button" onClick={() => void refreshAdminData()}><RefreshCw size={13} /> REFRESH</button></div><TeamTable teams={sortedTeams} /></div>
                   </div>
                 )}
