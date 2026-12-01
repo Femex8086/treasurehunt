@@ -56,6 +56,29 @@ create unique index if not exists teams_registration_id_unique_idx
   on public.teams (upper(trim(registration_id)))
   where registration_id is not null and length(trim(registration_id)) > 0;
 
+-- Imported students come from the main Computer Literacy Day registration CSV.
+-- Each registered student can belong to at most one two-person Treasure Hunt team.
+create table if not exists public.registered_students (
+  registration_id text primary key,
+  full_name text not null,
+  mobile text not null,
+  department text not null default '',
+  year text not null default '',
+  team_id uuid references public.teams(id) on delete restrict,
+  team_position integer,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now(),
+  constraint registered_students_team_position_check check (
+    (team_id is null and team_position is null) or
+    (team_id is not null and team_position in (1, 2))
+  )
+);
+create unique index if not exists registered_students_team_position_unique_idx
+  on public.registered_students (team_id, team_position)
+  where team_id is not null;
+create index if not exists registered_students_name_idx
+  on public.registered_students (lower(full_name));
+
 create table if not exists public.team_levels (
   id uuid primary key default gen_random_uuid(),
   team_id uuid not null references public.teams(id) on delete cascade,
@@ -99,6 +122,7 @@ alter table public.teams enable row level security;
 alter table public.team_levels enable row level security;
 alter table public.team_sessions enable row level security;
 alter table public.team_attempts enable row level security;
+alter table public.registered_students enable row level security;
 
 drop policy if exists "Admins manage admin list" on public.admin_users;
 drop policy if exists "Admins manage settings" on public.app_settings;
@@ -109,7 +133,8 @@ drop policy if exists "Admins manage team sessions" on public.team_sessions;
 drop policy if exists "Admins view team attempts" on public.team_attempts;
 
 revoke all on table public.admin_users, public.app_settings, public.checkpoint_templates,
-  public.teams, public.team_levels, public.team_sessions, public.team_attempts
+  public.teams, public.team_levels, public.team_sessions, public.team_attempts,
+  public.registered_students
 from anon, authenticated;
 
 create or replace function public.is_digital_iq_admin()
@@ -277,6 +302,165 @@ begin
 end;
 $$;
 
+-- Import the student export from the main Computer Literacy Day registration portal.
+create or replace function public.admin_import_students(p_students jsonb)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $
+declare
+  v_item jsonb;
+  v_registration_id text;
+  v_count integer := 0;
+begin
+  if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
+  if jsonb_typeof(p_students) <> 'array' then raise exception 'Expected an array of registered students'; end if;
+
+  for v_item in select value from jsonb_array_elements(p_students)
+  loop
+    v_registration_id := upper(trim(coalesce(v_item->>'registration_id', '')));
+    if length(v_registration_id) = 0 then
+      raise exception 'Every student row must include a Registration ID';
+    end if;
+    if nullif(trim(v_item->>'full_name'), '') is null then
+      raise exception 'Student % is missing full_name', v_registration_id;
+    end if;
+    if nullif(trim(v_item->>'mobile'), '') is null then
+      raise exception 'Student % is missing mobile', v_registration_id;
+    end if;
+
+    insert into public.registered_students (
+      registration_id, full_name, mobile, department, year, updated_at
+    ) values (
+      v_registration_id,
+      trim(v_item->>'full_name'),
+      trim(v_item->>'mobile'),
+      coalesce(trim(v_item->>'department'), ''),
+      coalesce(trim(v_item->>'year'), ''),
+      now()
+    )
+    on conflict (registration_id) do update set
+      full_name = excluded.full_name,
+      mobile = excluded.mobile,
+      department = excluded.department,
+      year = excluded.year,
+      updated_at = now();
+
+    -- Keep a previously assigned team's copied participant details in sync on re-import.
+    update public.teams t
+    set participant_1_name = case when s.team_position = 1 then s.full_name else t.participant_1_name end,
+        participant_1_mobile = case when s.team_position = 1 then s.mobile else t.participant_1_mobile end,
+        participant_2_name = case when s.team_position = 2 then s.full_name else t.participant_2_name end,
+        participant_2_mobile = case when s.team_position = 2 then s.mobile else t.participant_2_mobile end
+    from public.registered_students s
+    where s.registration_id = v_registration_id and s.team_id = t.id;
+
+    v_count := v_count + 1;
+  end loop;
+
+  return jsonb_build_object('ok', true, 'imported_count', v_count);
+end;
+$;
+
+create or replace function public.admin_list_students()
+returns jsonb
+language plpgsql stable security definer
+set search_path = public
+as $
+begin
+  if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
+  return coalesce((
+    select jsonb_agg(jsonb_build_object(
+      'registration_id', s.registration_id,
+      'full_name', s.full_name,
+      'mobile', s.mobile,
+      'department', s.department,
+      'year', s.year,
+      'team_id', s.team_id,
+      'team_position', s.team_position,
+      'team_name', t.team_name
+    ) order by lower(s.full_name), s.registration_id)
+    from public.registered_students s
+    left join public.teams t on t.id = s.team_id
+  ), '[]'::jsonb);
+end;
+$;
+
+create or replace function public.admin_create_team_from_students(
+  p_registration_ids text[],
+  p_team_name text default null
+)
+returns jsonb
+language plpgsql security definer
+set search_path = public
+as $
+declare
+  v_registration_1 text;
+  v_registration_2 text;
+  v_student_1 public.registered_students%rowtype;
+  v_student_2 public.registered_students%rowtype;
+  v_team_id uuid;
+  v_team_name text;
+begin
+  if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
+  if coalesce(array_length(p_registration_ids, 1), 0) <> 2 then
+    raise exception 'Select exactly two registered students for each team';
+  end if;
+
+  v_registration_1 := upper(trim(coalesce(p_registration_ids[1], '')));
+  v_registration_2 := upper(trim(coalesce(p_registration_ids[2], '')));
+  if v_registration_1 = '' or v_registration_2 = '' or v_registration_1 = v_registration_2 then
+    raise exception 'Choose two different Registration IDs';
+  end if;
+
+  select * into v_student_1 from public.registered_students
+  where registration_id = v_registration_1 for update;
+  if not found then raise exception 'Student Registration ID % was not found in the uploaded CSV', v_registration_1; end if;
+
+  select * into v_student_2 from public.registered_students
+  where registration_id = v_registration_2 for update;
+  if not found then raise exception 'Student Registration ID % was not found in the uploaded CSV', v_registration_2; end if;
+
+  if v_student_1.team_id is not null then
+    raise exception '% is already assigned to a team', v_student_1.full_name;
+  end if;
+  if v_student_2.team_id is not null then
+    raise exception '% is already assigned to a team', v_student_2.full_name;
+  end if;
+
+  v_team_name := coalesce(
+    nullif(trim(coalesce(p_team_name, '')), ''),
+    v_student_1.full_name || ' + ' || v_student_2.full_name
+  );
+
+  insert into public.teams (
+    registration_id, team_name,
+    participant_1_name, participant_1_mobile,
+    participant_2_name, participant_2_mobile
+  ) values (
+    null, v_team_name,
+    v_student_1.full_name, v_student_1.mobile,
+    v_student_2.full_name, v_student_2.mobile
+  ) returning id into v_team_id;
+
+  update public.registered_students
+  set team_id = v_team_id, team_position = 1, updated_at = now()
+  where registration_id = v_registration_1;
+
+  update public.registered_students
+  set team_id = v_team_id, team_position = 2, updated_at = now()
+  where registration_id = v_registration_2;
+
+  return jsonb_build_object(
+    'ok', true,
+    'team_id', v_team_id,
+    'team_name', v_team_name,
+    'participant_1_registration_id', v_registration_1,
+    'participant_2_registration_id', v_registration_2
+  );
+end;
+$;
+
 create or replace function public.admin_generate_routes(p_levels_per_team integer default 5)
 returns jsonb
 language plpgsql security definer
@@ -429,9 +613,17 @@ begin
   if length(v_registration_id) = 0 then
     return jsonb_build_object('ok', false, 'message', 'Enter your team Registration ID.');
   end if;
-  select * into v_team from public.teams
-  where upper(trim(registration_id)) = v_registration_id
-    and not is_disqualified
+  select t.* into v_team
+  from public.teams t
+  where not t.is_disqualified
+    and (
+      upper(trim(coalesce(t.registration_id, ''))) = v_registration_id
+      or exists (
+        select 1 from public.registered_students s
+        where s.team_id = t.id
+          and upper(trim(s.registration_id)) = v_registration_id
+      )
+    )
   limit 1;
   if not found then
     return jsonb_build_object('ok', false, 'message', 'Registration ID not found. Check the ID on your Treasure Hunt registration.');
@@ -568,6 +760,14 @@ begin
       'team_name', t.team_name,
       'participant_1_name', t.participant_1_name,
       'participant_2_name', t.participant_2_name,
+      'participant_1_registration_id', (
+        select s.registration_id from public.registered_students s
+        where s.team_id = t.id and s.team_position = 1
+      ),
+      'participant_2_registration_id', (
+        select s.registration_id from public.registered_students s
+        where s.team_id = t.id and s.team_position = 2
+      ),
       'status', case
         when t.is_disqualified then 'disqualified'
         when t.completed_at is not null then 'completed'
@@ -599,6 +799,9 @@ revoke all on function public.admin_update_settings(boolean, boolean) from publi
 revoke all on function public.admin_list_checkpoints() from public, anon;
 revoke all on function public.admin_add_checkpoint(text, text, boolean) from public, anon;
 revoke all on function public.admin_import_teams(jsonb) from public, anon;
+revoke all on function public.admin_import_students(jsonb) from public, anon;
+revoke all on function public.admin_list_students() from public, anon;
+revoke all on function public.admin_create_team_from_students(text[], text) from public, anon;
 revoke all on function public.admin_generate_routes(integer) from public, anon;
 revoke all on function public.admin_list_teams() from public, anon;
 revoke all on function public.team_get_state(text) from public;
@@ -612,6 +815,9 @@ grant execute on function public.admin_update_settings(boolean, boolean) to auth
 grant execute on function public.admin_list_checkpoints() to authenticated;
 grant execute on function public.admin_add_checkpoint(text, text, boolean) to authenticated;
 grant execute on function public.admin_import_teams(jsonb) to authenticated;
+grant execute on function public.admin_import_students(jsonb) to authenticated;
+grant execute on function public.admin_list_students() to authenticated;
+grant execute on function public.admin_create_team_from_students(text[], text) to authenticated;
 grant execute on function public.admin_generate_routes(integer) to authenticated;
 grant execute on function public.admin_list_teams() to authenticated;
 grant execute on function public.team_get_state(text) to anon, authenticated;
