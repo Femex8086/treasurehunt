@@ -231,14 +231,41 @@ begin
       raise exception 'Every team must contain exactly two participants with names and mobile numbers';
     end if;
 
-    insert into public.teams (
-      registration_id, team_name, participant_1_name, participant_1_mobile,
-      participant_2_name, participant_2_mobile
-    ) values (
-      v_registration_id, trim(v_item->>'team_name'),
-      trim(v_item->>'participant_1_name'), trim(v_item->>'participant_1_mobile'),
-      trim(v_item->>'participant_2_name'), trim(v_item->>'participant_2_mobile')
-    ) returning id into v_id;
+    -- Update an existing imported team if the same Registration ID is uploaded again.
+    select id into v_id from public.teams
+    where upper(trim(registration_id)) = v_registration_id
+    limit 1 for update;
+
+    -- Also adopt a matching team from the earlier access-code CSV format.
+    if v_id is null then
+      select id into v_id from public.teams
+      where registration_id is null
+        and upper(trim(team_name)) = upper(trim(v_item->>'team_name'))
+        and participant_1_mobile = trim(v_item->>'participant_1_mobile')
+        and participant_2_mobile = trim(v_item->>'participant_2_mobile')
+      order by created_at desc
+      limit 1 for update;
+    end if;
+
+    if v_id is null then
+      insert into public.teams (
+        registration_id, team_name, participant_1_name, participant_1_mobile,
+        participant_2_name, participant_2_mobile
+      ) values (
+        v_registration_id, trim(v_item->>'team_name'),
+        trim(v_item->>'participant_1_name'), trim(v_item->>'participant_1_mobile'),
+        trim(v_item->>'participant_2_name'), trim(v_item->>'participant_2_mobile')
+      ) returning id into v_id;
+    else
+      update public.teams set
+        registration_id = v_registration_id,
+        team_name = trim(v_item->>'team_name'),
+        participant_1_name = trim(v_item->>'participant_1_name'),
+        participant_1_mobile = trim(v_item->>'participant_1_mobile'),
+        participant_2_name = trim(v_item->>'participant_2_name'),
+        participant_2_mobile = trim(v_item->>'participant_2_mobile')
+      where id = v_id;
+    end if;
 
     v_result := v_result || jsonb_build_array(jsonb_build_object(
       'team_id', v_id,
