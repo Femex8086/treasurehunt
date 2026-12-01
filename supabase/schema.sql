@@ -80,7 +80,8 @@ create table if not exists public.team_attempts (
 );
 create index if not exists team_attempts_team_idx on public.team_attempts(team_id, level_number);
 
--- No student or public client receives direct table access. RPCs below are the only game interface.
+-- No browser client receives direct access to any operational table.
+-- All reads and writes go through the security-definer RPCs below.
 alter table public.admin_users enable row level security;
 alter table public.app_settings enable row level security;
 alter table public.checkpoint_templates enable row level security;
@@ -89,39 +90,9 @@ alter table public.team_levels enable row level security;
 alter table public.team_sessions enable row level security;
 alter table public.team_attempts enable row level security;
 
-drop policy if exists "Admins manage admin list" on public.admin_users;
-create policy "Admins manage admin list" on public.admin_users
-  for all to authenticated using (user_id = auth.uid()) with check (user_id = auth.uid());
-
-drop policy if exists "Admins manage settings" on public.app_settings;
-create policy "Admins manage settings" on public.app_settings
-  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
-  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
-
-drop policy if exists "Admins manage checkpoint templates" on public.checkpoint_templates;
-create policy "Admins manage checkpoint templates" on public.checkpoint_templates
-  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
-  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
-
-drop policy if exists "Admins manage teams" on public.teams;
-create policy "Admins manage teams" on public.teams
-  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
-  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
-
-drop policy if exists "Admins manage team levels" on public.team_levels;
-create policy "Admins manage team levels" on public.team_levels
-  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
-  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
-
-drop policy if exists "Admins manage team sessions" on public.team_sessions;
-create policy "Admins manage team sessions" on public.team_sessions
-  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
-  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
-
-drop policy if exists "Admins view team attempts" on public.team_attempts;
-create policy "Admins view team attempts" on public.team_attempts
-  for all to authenticated using (exists (select 1 from public.admin_users a where a.user_id = auth.uid()))
-  with check (exists (select 1 from public.admin_users a where a.user_id = auth.uid()));
+revoke all on table public.admin_users, public.app_settings, public.checkpoint_templates,
+  public.teams, public.team_levels, public.team_sessions, public.team_attempts
+from anon, authenticated;
 
 create or replace function public.is_digital_iq_admin()
 returns boolean
