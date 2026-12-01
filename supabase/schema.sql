@@ -232,6 +232,10 @@ as $$
 declare
   v_team record;
   v_point record;
+  v_point_id uuid;
+  v_route_ids uuid[];
+  v_route_signature text;
+  v_attempts integer;
   v_start public.checkpoint_templates%rowtype;
   v_level integer;
   v_code text;
@@ -253,6 +257,37 @@ begin
   for v_team in select * from public.teams where started_at is null and not is_disqualified order by created_at
   loop
     delete from public.team_levels where team_id = v_team.id;
+    -- Try to give every team a route order not already assigned to another team.
+    -- With a finite number of checkpoints, the number of unique permutations is finite too.
+    v_attempts := 0;
+    loop
+      v_attempts := v_attempts + 1;
+      select array_agg(candidate.id order by candidate.shuffle_key)
+        into v_route_ids
+      from (
+        select picked.id, random() as shuffle_key
+        from (
+          select id
+          from public.checkpoint_templates
+          where is_active = true and id <> v_start.id
+          order by random()
+          limit (p_levels_per_team - 1)
+        ) picked
+      ) candidate;
+
+      v_route_signature := v_start.id::text || ',' || array_to_string(v_route_ids, ',');
+      exit when v_attempts >= 300 or not exists (
+        select 1
+        from (
+          select team_id, string_agg(checkpoint_template_id::text, ',' order by level_number) as route_signature
+          from public.team_levels
+          where team_id <> v_team.id
+          group by team_id
+        ) used_routes
+        where used_routes.route_signature = v_route_signature
+      );
+    end loop;
+
     v_level := 1;
 
     v_code := upper(encode(extensions.gen_random_bytes(4), 'hex'));
@@ -264,12 +299,9 @@ begin
       'location_name', v_start.location_name, 'clue_text', v_start.clue_text, 'physical_code', v_code
     ));
 
-    for v_point in
-      select * from public.checkpoint_templates
-      where is_active = true and id <> v_start.id
-      order by random()
-      limit (p_levels_per_team - 1)
+    foreach v_point_id in array v_route_ids
     loop
+      select * into v_point from public.checkpoint_templates where id = v_point_id;
       v_level := v_level + 1;
       v_code := upper(encode(extensions.gen_random_bytes(4), 'hex'));
       insert into public.team_levels (team_id, checkpoint_template_id, level_number, location_name, clue_text, answer_hash)
