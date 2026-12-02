@@ -47,6 +47,15 @@ type TeamRow = {
   levels?: Array<{ level_number: number; location_name: string; duration_seconds?: number | null; completed_at?: string | null }>;
 };
 type Checkpoint = { id?: string; location_name: string; clue_text: string; is_start?: boolean; is_active?: boolean };
+type RouteCodeRow = {
+  id: string;
+  team_id: string;
+  team_name: string;
+  level_number: number;
+  location_name: string;
+  clue_text: string;
+  physical_code: string;
+};
 type StudentRow = {
   registration_id: string;
   full_name: string;
@@ -151,10 +160,12 @@ function App() {
   const [adminEmail, setAdminEmail] = useState("");
   const [adminPassword, setAdminPassword] = useState("");
   const [adminSignedIn, setAdminSignedIn] = useState(false);
-  const [adminTab, setAdminTab] = useState<"overview" | "teams" | "checkpoints" | "leaderboard" | "settings">("overview");
+  const [adminTab, setAdminTab] = useState<"overview" | "teams" | "checkpoints" | "codes" | "leaderboard" | "settings">("overview");
   const [teams, setTeams] = useState<TeamRow[]>([]);
   const [students, setStudents] = useState<StudentRow[]>([]);
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
+  const [routeCodes, setRouteCodes] = useState<RouteCodeRow[]>([]);
+  const [codeDrafts, setCodeDrafts] = useState<Record<string, string>>({});
   const [gameEnabled, setGameEnabled] = useState(false);
   const [leaderboardPublished, setLeaderboardPublished] = useState(true);
   const [checkpointName, setCheckpointName] = useState("");
@@ -183,15 +194,19 @@ function App() {
   };
 
   const refreshAdminData = async () => {
-    const [teamData, studentData, checkpointData, settings] = await Promise.all([
+    const [teamData, studentData, checkpointData, routeCodeData, settings] = await Promise.all([
       rpc<TeamRow[]>("admin_list_teams"),
       rpc<StudentRow[]>("admin_list_students"),
       rpc<Checkpoint[]>("admin_list_checkpoints"),
+      rpc<RouteCodeRow[]>("admin_list_route_codes"),
       rpc<{ game_enabled?: boolean; leaderboard_published?: boolean }>("admin_get_settings"),
     ]);
     setTeams(Array.isArray(teamData) ? teamData : []);
     setStudents(Array.isArray(studentData) ? studentData : []);
     setCheckpoints(Array.isArray(checkpointData) ? checkpointData : []);
+    const nextRouteCodes = Array.isArray(routeCodeData) ? routeCodeData : [];
+    setRouteCodes(nextRouteCodes);
+    setCodeDrafts(Object.fromEntries(nextRouteCodes.map((route) => [route.id, route.physical_code || ""])));
     setGameEnabled(Boolean(settings?.game_enabled));
     setLeaderboardPublished(settings?.leaderboard_published !== false);
     await refreshLeaderboard();
@@ -380,14 +395,47 @@ function App() {
     setBusy(true);
     try {
       const rows = await rpc<Array<Record<string, unknown>>>("admin_generate_routes", { p_levels_per_team: 5 });
-      if (Array.isArray(rows) && rows.length) {
-        downloadCSV(rows, "digital-iq-route-and-physical-codes.csv");
-      }
       await refreshAdminData();
-      showNotice("success", "Randomized team routes generated. Download the code sheet and place each team's code at its assigned location.");
+      setAdminTab("codes");
+      showNotice("success", `${Array.isArray(rows) ? rows.length : 0} destination code(s) generated. You can edit every code before downloading the final code sheet.`);
     } catch (error) {
       showNotice("error", error instanceof Error ? error.message : "Could not generate routes.");
     } finally { setBusy(false); }
+  };
+
+  const saveRouteCode = async (route: RouteCodeRow) => {
+    const physicalCode = (codeDrafts[route.id] || "").trim().toUpperCase();
+    if (!/^[A-Z0-9-]{3,32}$/.test(physicalCode)) {
+      showNotice("error", "Access code must be 3–32 characters using letters, numbers or hyphens.");
+      return;
+    }
+    setBusy(true);
+    try {
+      await rpc("admin_update_route_code", {
+        p_team_id: route.team_id,
+        p_level_number: route.level_number,
+        p_physical_code: physicalCode,
+      });
+      setRouteCodes((current) => current.map((item) => item.id === route.id ? { ...item, physical_code: physicalCode } : item));
+      setCodeDrafts((current) => ({ ...current, [route.id]: physicalCode }));
+      showNotice("success", `Code saved for ${route.team_name} · ${route.location_name}.`);
+    } catch (error) {
+      showNotice("error", error instanceof Error ? error.message : "Could not save access code.");
+    } finally { setBusy(false); }
+  };
+
+  const downloadRouteCodes = () => {
+    if (!routeCodes.length) return showNotice("error", "Generate routes before downloading access codes.");
+    const missing = routeCodes.filter((route) => !(route.physical_code || "").trim());
+    if (missing.length) return showNotice("error", `Save an access code for all destination rows first (${missing.length} missing).`);
+    downloadCSV(routeCodes.map((route) => ({
+      team_name: route.team_name,
+      level_number: route.level_number,
+      location_name: route.location_name,
+      clue_text: route.clue_text,
+      physical_code: route.physical_code,
+    })), "digital-iq-route-and-physical-codes.csv");
+    showNotice("success", "Final route and physical-code CSV downloaded.");
   };
 
   const addCheckpoint = async (event: FormEvent) => {
@@ -596,7 +644,7 @@ function App() {
                 <div className="admin-titlebar"><div><span className="section-kicker">EVENT OPERATIONS</span><h1>ADMIN <em>CONTROL.</em></h1></div><button className="secondary-button" onClick={() => void handleAdminLogout()}>SIGN OUT</button></div>
                 <div className="admin-tabs">
                   {([
-                    ["overview", "Overview"], ["teams", "Teams & import"], ["checkpoints", "Checkpoints"], ["leaderboard", "Leaderboard"], ["settings", "Game controls"],
+                    ["overview", "Overview"], ["teams", "Teams & import"], ["checkpoints", "Checkpoints"], ["codes", "Access codes"], ["leaderboard", "Leaderboard"], ["settings", "Game controls"],
                   ] as const).map(([key, label]) => <button key={key} className={adminTab === key ? "selected" : ""} onClick={() => setAdminTab(key)}>{label}</button>)}
                 </div>
                 {adminTab === "overview" && (
@@ -608,7 +656,7 @@ function App() {
                       <div className="stat-card"><MapPin size={18} /><small>CHECKPOINTS</small><strong>{checkpoints.length}</strong></div>
                     </div>
                     <div className="admin-grid-two">
-                      <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">QUICK ACTION</span><h2>Generate routes</h2></div><Compass size={20} /></div><p>Canteen is the fixed starting point. Each team gets five randomized destination riddles after the start. Canteen itself is not a task or code checkpoint.</p><button className="primary-button" onClick={() => void generateRoutes()} disabled={busy || teams.length === 0 || checkpoints.filter((point) => !point.is_start).length < 5}>GENERATE TEAM ROUTES <Sparkles size={15} /></button><small className="muted">Canteen has no code slip. The download contains five destination locations and their team-specific physical codes.</small></div>
+                      <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">QUICK ACTION</span><h2>Generate routes</h2></div><Compass size={20} /></div><p>Canteen is the fixed starting point. Each team gets five randomized destination riddles after the start. Canteen itself is not a task or code checkpoint.</p><button className="primary-button" onClick={() => void generateRoutes()} disabled={busy || teams.length === 0 || checkpoints.filter((point) => !point.is_start).length < 5}>GENERATE TEAM ROUTES <Sparkles size={15} /></button><small className="muted">Generate routes first, then edit codes in Access codes and download the final CSV before printing.</small></div>
                       <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">EVENT STATUS</span><h2>Game availability</h2></div><span className={gameEnabled ? "live-badge" : "off-badge"}>{gameEnabled ? "ENABLED" : "DISABLED"}</span></div><p>Control whether teams can start or continue the hunt. Keep it disabled until the event is ready.</p><button className={gameEnabled ? "danger-button" : "primary-button"} onClick={() => void updateSetting("game_enabled", !gameEnabled)} disabled={busy}>{gameEnabled ? "DISABLE GAME" : "ENABLE GAME"}</button></div>
                     </div>
                     <div className="panel table-panel"><div className="panel-heading"><div><span className="section-kicker">RECENT ACTIVITY</span><h2>Team progress</h2></div><button className="mini-button" onClick={() => void refreshAdminData()}><RefreshCw size={13} /> REFRESH</button></div><TeamTable teams={sortedTeams.slice(0, 8)} /></div>
@@ -653,9 +701,58 @@ function App() {
                     <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">AVAILABLE LOCATIONS</span><h2>Checkpoint library</h2></div><span className="count-pill">{checkpoints.length}</span></div>
                       {checkpoints.length ? checkpoints.map((point, i) => <div className="checkpoint-row" key={point.id || point.location_name}><span className="checkpoint-index">{String(i + 1).padStart(2, "0")}</span><div><b>{point.location_name}</b><p>{point.clue_text}</p></div>{point.is_start && <span className="start-pill">START</span>}</div>) : <div className="empty-small">No checkpoints added yet. Add Canteen as the start and at least five additional destination locations.</div>}
                       <button className="secondary-button full" onClick={() => void generateRoutes()} disabled={busy || teams.length === 0 || checkpoints.filter((point) => !point.is_start).length < 5}>GENERATE RANDOM ROUTES <Sparkles size={14} /></button>
+                      <small className="muted">After generation, edit the team-specific physical codes in the Access codes tab before printing them.</small>
                     </div>
                   </div>
                 )}
+                {adminTab === "codes" && (
+                  <div className="panel admin-card route-codes-panel">
+                    <div className="panel-heading">
+                      <div><span className="section-kicker">PHYSICAL CHECKPOINT CODES</span><h2>Edit generated access codes</h2></div>
+                      <KeyRound size={20} />
+                    </div>
+                    <p>Codes are generated automatically for each team's destination. Change any code here before printing and placing it at the campus location. Canteen has no code.</p>
+                    <div className="route-code-toolbar">
+                      <span className="count-pill">{routeCodes.length} destination codes</span>
+                      <button className="secondary-button" onClick={downloadRouteCodes} disabled={!routeCodes.length}><Download size={14} /> DOWNLOAD FINAL CSV</button>
+                      <button className="mini-button" onClick={() => void refreshAdminData()} disabled={busy}><RefreshCw size={13} /> REFRESH</button>
+                    </div>
+                    {routeCodes.length ? (
+                      <div className="route-code-list">
+                        {routeCodes.map((route) => (
+                          <div className="route-code-card" key={route.id}>
+                            <div className="route-code-info">
+                              <div className="route-code-meta"><span>{route.team_name} · TASK {route.level_number}</span><b>{route.location_name}</b></div>
+                              <p>{route.clue_text}</p>
+                            </div>
+                            <div className="route-code-editor">
+                              <div>
+                                <label htmlFor={`physical-code-${route.id}`}>PHYSICAL ACCESS CODE</label>
+                                <input
+                                  id={`physical-code-${route.id}`}
+                                  value={codeDrafts[route.id] ?? route.physical_code ?? ""}
+                                  onChange={(e) => setCodeDrafts((current) => ({ ...current, [route.id]: e.target.value.toUpperCase().replace(/\s/g, "") }))}
+                                  placeholder="Enter or edit code"
+                                  maxLength={32}
+                                  autoComplete="off"
+                                />
+                              </div>
+                              <button
+                                className="primary-button"
+                                onClick={() => void saveRouteCode(route)}
+                                disabled={busy || (codeDrafts[route.id] ?? route.physical_code ?? "").trim().toUpperCase() === (route.physical_code || "").toUpperCase()}
+                              >SAVE CODE <Check size={14} /></button>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <div className="empty-small">No editable routes are ready. Generate routes after creating a team. Codes are editable only until that team starts the hunt.</div>
+                    )}
+                    <div className="warning-note"><ShieldCheck size={16} /><span>Save your edits, then download the final CSV. Print and place each team's code only at its assigned destination. Code editing locks automatically once that team starts the hunt.</span></div>
+                  </div>
+                )}
+
                 {adminTab === "leaderboard" && (
                   <div className="panel table-panel"><div className="panel-heading"><div><span className="section-kicker">RACE RESULTS</span><h2>Leaderboard & timings</h2></div><button className="mini-button" onClick={() => void refreshAdminData()}><RefreshCw size={13} /> REFRESH</button></div><TeamTable teams={sortedTeams} detailed /><button className="secondary-button" onClick={() => downloadCSV(teams.map((team) => ({team_name:team.team_name,status:team.status,current_level:team.current_level,total_levels:team.total_levels,total_time:prettyTime(team.total_seconds)})), "digital-iq-team-results.csv")}><Download size={14} /> EXPORT RESULTS CSV</button></div>
                 )}
