@@ -16,7 +16,7 @@ type TeamState = {
   is_completed?: boolean;
   current_level?: number;
   total_levels?: number;
-  location_name?: string;
+  location_name?: string | null;
   clue_text?: string;
   level_started_at?: string | null;
   started_at?: string | null;
@@ -477,7 +477,7 @@ function App() {
               <div className="hero-copy">
                 <div className="eyebrow"><span className="eyebrow-line" /> DIGITAL IQ 2026 <span className="eyebrow-tag">FIELD OPERATION 01</span></div>
                 <h1>THE CAMPUS IS<br /><em>YOUR PLAYGROUND.</em></h1>
-                <p className="hero-description">Decode the clues. Find the hidden checkpoints. Work as a team. The hunt begins at the canteen — but the route ahead is yours to discover.</p>
+                <p className="hero-description">Start at the canteen. Solve a riddle, find the campus location, discover its hidden code, and enter it to unlock the next riddle.</p>
                 <div className="hero-actions">
                   <button className="primary-button" onClick={() => document.getElementById("team-access")?.scrollIntoView({ behavior: "smooth" })}>ENTER THE HUNT <ArrowRight size={17} /></button>
                   <button className="text-button" onClick={() => { setView("leaderboard"); void refreshLeaderboard(); }}>VIEW LEADERBOARD <Trophy size={15} /></button>
@@ -514,11 +514,11 @@ function App() {
                       <div className="start-state"><p>Your team is verified. Once the coordinator announces the start, begin the hunt from here. Your progress will be saved on the server.</p><button className="primary-button full" disabled={busy || !teamState.game_enabled} onClick={() => void handleStart()}>{busy ? "STARTING..." : teamState.game_enabled ? "START THE HUNT" : "WAIT FOR THE ORGANISER"} <ArrowRight size={16} /></button>{!teamState.game_enabled && <small className="muted">The admin has not enabled the game yet.</small>}</div>
                     ) : (
                       <div className="active-level">
-                        <div className="level-line"><span>CHECKPOINT {teamState.current_level} / {teamState.total_levels}</span><span className="live-label"><span className="pulse" /> IN PROGRESS</span></div>
-                        <h3>{teamState.location_name || "Find the next location"}</h3>
+                        <div className="level-line"><span>TASK {teamState.current_level} / {teamState.total_levels}</span><span className="live-label"><span className="pulse" /> IN PROGRESS</span></div>
+                        <h3>SOLVE THE RIDDLE</h3>
                         <p className="clue-text">{teamState.clue_text || "Your next clue is being prepared by the organiser."}</p>
                         <form onSubmit={(e) => void handleSubmitAnswer(e)} className="answer-form">
-                          <label htmlFor="physical-code">ENTER THE HIDDEN PHYSICAL CODE</label>
+                          <label htmlFor="physical-code">ENTER THE SECRET CODE FOUND AT THE LOCATION</label>
                           <div className="input-with-button"><input id="physical-code" value={answer} onChange={(e) => setAnswer(e.target.value)} placeholder="Type the code found at the location" autoComplete="off" /><button type="submit" className="primary-button" disabled={busy || !answer.trim()}>{busy ? "CHECKING..." : "VERIFY"} <ChevronRight size={16} /></button></div>
                         </form>
                         <div className="progress-track"><span style={{ width: `${Math.max(0, Math.min(100, (((teamState.current_level || 1) - 1) / (teamState.total_levels || 5)) * 100))}%` }} /></div>
@@ -608,7 +608,7 @@ function App() {
                       <div className="stat-card"><MapPin size={18} /><small>CHECKPOINTS</small><strong>{checkpoints.length}</strong></div>
                     </div>
                     <div className="admin-grid-two">
-                      <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">QUICK ACTION</span><h2>Generate routes</h2></div><Compass size={20} /></div><p>Create randomized five-level routes for every team. Canteen stays as Level 01; the remaining active checkpoints are shuffled per team.</p><button className="primary-button" onClick={() => void generateRoutes()} disabled={busy || teams.length === 0 || checkpoints.length < 5}>GENERATE TEAM ROUTES <Sparkles size={15} /></button><small className="muted">A CSV containing each team's route and physical codes will download.</small></div>
+                      <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">QUICK ACTION</span><h2>Generate routes</h2></div><Compass size={20} /></div><p>Canteen is the fixed starting point. Each team gets five randomized destination riddles after the start. Canteen itself is not a task or code checkpoint.</p><button className="primary-button" onClick={() => void generateRoutes()} disabled={busy || teams.length === 0 || checkpoints.filter((point) => !point.is_start).length < 5}>GENERATE TEAM ROUTES <Sparkles size={15} /></button><small className="muted">A CSV containing each team's route and physical codes will download.</small></div>
                       <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">EVENT STATUS</span><h2>Game availability</h2></div><span className={gameEnabled ? "live-badge" : "off-badge"}>{gameEnabled ? "ENABLED" : "DISABLED"}</span></div><p>Control whether teams can start or continue the hunt. Keep it disabled until the event is ready.</p><button className={gameEnabled ? "danger-button" : "primary-button"} onClick={() => void updateSetting("game_enabled", !gameEnabled)} disabled={busy}>{gameEnabled ? "DISABLE GAME" : "ENABLE GAME"}</button></div>
                     </div>
                     <div className="panel table-panel"><div className="panel-heading"><div><span className="section-kicker">RECENT ACTIVITY</span><h2>Team progress</h2></div><button className="mini-button" onClick={() => void refreshAdminData()}><RefreshCw size={13} /> REFRESH</button></div><TeamTable teams={sortedTeams.slice(0, 8)} /></div>
@@ -647,11 +647,11 @@ function App() {
                 {adminTab === "checkpoints" && (
                   <div className="admin-grid-two align-start">
                     <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">ROUTE DESIGN</span><h2>Add checkpoint</h2></div><MapPin size={20} /></div>
-                      <form className="checkpoint-form" onSubmit={(e) => void addCheckpoint(e)}><label>LOCATION NAME</label><input value={checkpointName} onChange={(e) => setCheckpointName(e.target.value)} placeholder="e.g. Library" required /><label>CLUE SHOWN TO TEAMS</label><textarea value={checkpointClue} onChange={(e) => setCheckpointClue(e.target.value)} placeholder="Write a challenging clue that leads to this location..." rows={5} required /><div className="fixed-start-note"><MapPin size={14} /> Canteen is permanently fixed as Level 01 for every team.</div><button className="primary-button" type="submit" disabled={busy}>SAVE CHECKPOINT <Check size={15} /></button></form>
+                      <form className="checkpoint-form" onSubmit={(e) => void addCheckpoint(e)}><label>LOCATION NAME</label><input value={checkpointName} onChange={(e) => setCheckpointName(e.target.value)} placeholder="e.g. Library" required /><label>CLUE SHOWN TO TEAMS</label><textarea value={checkpointClue} onChange={(e) => setCheckpointClue(e.target.value)} placeholder="Write a challenging clue that leads to this location..." rows={5} required /><div className="fixed-start-note"><MapPin size={14} /> Teams begin at Canteen. The first riddle points to the next campus location.</div><button className="primary-button" type="submit" disabled={busy}>SAVE CHECKPOINT <Check size={15} /></button></form>
                       <div className="warning-note"><ShieldCheck size={16} /><span>Keep the answer code hidden. Randomized routes generate a different physical code for each team at every checkpoint.</span></div>
                     </div>
                     <div className="panel admin-card"><div className="panel-heading"><div><span className="section-kicker">AVAILABLE LOCATIONS</span><h2>Checkpoint library</h2></div><span className="count-pill">{checkpoints.length}</span></div>
-                      {checkpoints.length ? checkpoints.map((point, i) => <div className="checkpoint-row" key={point.id || point.location_name}><span className="checkpoint-index">{String(i + 1).padStart(2, "0")}</span><div><b>{point.location_name}</b><p>{point.clue_text}</p></div>{point.is_start && <span className="start-pill">START</span>}</div>) : <div className="empty-small">No checkpoints added yet. Add at least five locations, including Canteen as the start.</div>}
+                      {checkpoints.length ? checkpoints.map((point, i) => <div className="checkpoint-row" key={point.id || point.location_name}><span className="checkpoint-index">{String(i + 1).padStart(2, "0")}</span><div><b>{point.location_name}</b><p>{point.clue_text}</p></div>{point.is_start && <span className="start-pill">START</span>}</div>) : <div className="empty-small">No checkpoints added yet. Add Canteen as the start and at least five additional destination locations.</div>}
                       <button className="secondary-button full" onClick={() => void generateRoutes()} disabled={busy || teams.length === 0 || checkpoints.length < 5}>GENERATE RANDOM ROUTES <Sparkles size={14} /></button>
                     </div>
                   </div>
