@@ -575,3 +575,44 @@ button:focus-visible, a:focus-visible, input:focus-visible, textarea:focus-visib
   .roster-counts span { flex: 1 1 135px; justify-content: center; font-size: 8px; }
   .student-table { min-width: 680px; }
 }
+
+
+/* Generated destination code editor */
+.route-codes-panel { min-width: 0; }
+.route-code-toolbar {
+  display: flex; align-items: center; flex-wrap: wrap; gap: 9px;
+  padding: 12px 0 16px; border-bottom: 1px solid var(--line); margin-bottom: 6px;
+}
+.route-code-toolbar .count-pill { margin-right: auto; }
+.route-code-list { display: grid; gap: 11px; margin-top: 12px; }
+.route-code-card {
+  min-width: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(250px, .8fr);
+  gap: 18px; padding: 15px; border: 1px solid var(--line);
+  border-radius: 6px; background: rgba(4,11,21,.38);
+}
+.route-code-info { min-width: 0; }
+.route-code-meta { display: flex; flex-direction: column; gap: 5px; }
+.route-code-meta span { color: var(--cyan); font: 500 8px 'DM Mono', monospace; letter-spacing: .1em; }
+.route-code-meta b { color: #e5effa; font: 600 16px 'Space Grotesk', sans-serif; }
+.route-code-info p { margin: 8px 0 0; color: #8596ac; font-size: 10px; line-height: 1.65; overflow-wrap: anywhere; }
+.route-code-editor { display: flex; align-items: flex-end; gap: 9px; min-width: 0; }
+.route-code-editor > div { flex: 1; min-width: 0; }
+.route-code-editor input {
+  display: block; width: 100%; min-width: 0; height: 45px; padding: 0 12px;
+  border: 1px solid rgba(111,145,179,.27); border-radius: 5px;
+  background: rgba(4,11,21,.72); color: var(--cyan);
+  font: 600 14px 'DM Mono', monospace; letter-spacing: .08em; text-transform: uppercase;
+}
+.route-code-editor .primary-button { flex: 0 0 auto; min-width: 105px; }
+@media (max-width: 760px) {
+  .route-code-card { grid-template-columns: minmax(0, 1fr); gap: 12px; }
+  .route-code-editor { align-items: stretch; }
+  .route-code-toolbar { align-items: stretch; }
+  .route-code-toolbar .count-pill { flex: 1 1 100%; }
+  .route-code-toolbar > button { flex: 1 1 auto; }
+}
+@media (max-width: 430px) {
+  .route-code-card { padding: 12px; }
+  .route-code-editor { display: grid; grid-template-columns: minmax(0, 1fr); }
+  .route-code-editor .primary-button { width: 100%; }
+}
