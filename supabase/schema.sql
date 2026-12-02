@@ -122,6 +122,36 @@ create index if not exists team_levels_team_order_idx on public.team_levels(team
 -- Students only validate against answer_hash through the team_submit_answer RPC.
 alter table public.team_levels add column if not exists answer_code text;
 
+-- One canonical physical code belongs to each campus destination.
+alter table public.checkpoint_templates add column if not exists answer_code text;
+alter table public.checkpoint_templates add column if not exists answer_hash text;
+
+-- Reuse one existing team code per location where possible, then synchronize every
+-- generated team route for that location to the same code and hash.
+update public.checkpoint_templates as checkpoint
+set answer_code = coalesce(
+      nullif(trim(checkpoint.answer_code), ''),
+      (
+        select min(nullif(trim(level.answer_code), ''))
+        from public.team_levels as level
+        where level.checkpoint_template_id = checkpoint.id
+      ),
+      upper(encode(extensions.gen_random_bytes(4), 'hex'))
+    )
+where checkpoint.is_start = false;
+
+update public.checkpoint_templates
+set answer_hash = encode(extensions.digest(upper(trim(answer_code)), 'sha256'), 'hex')
+where is_start = false
+  and nullif(trim(answer_code), '') is not null;
+
+update public.team_levels as level
+set answer_code = checkpoint.answer_code,
+    answer_hash = checkpoint.answer_hash
+from public.checkpoint_templates as checkpoint
+where level.checkpoint_template_id = checkpoint.id
+  and checkpoint.is_start = false;
+
 create table if not exists public.team_sessions (
   token_hash text primary key,
   team_id uuid not null references public.teams(id) on delete cascade,
@@ -494,34 +524,38 @@ begin
   if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
   return coalesce((
     select jsonb_agg(jsonb_build_object(
-      'id', l.id,
-      'team_id', t.id,
-      'team_name', t.team_name,
-      'level_number', l.level_number,
-      'location_name', l.location_name,
-      'clue_text', l.clue_text,
-      'physical_code', coalesce(l.answer_code, '')
-    ) order by t.created_at, t.team_name, l.level_number)
-    from public.team_levels l
-    join public.teams t on t.id = l.team_id
-    where t.started_at is null and not t.is_disqualified
+      'id', checkpoint.id,
+      'location_name', checkpoint.location_name,
+      'clue_text', checkpoint.clue_text,
+      'physical_code', coalesce(checkpoint.answer_code, ''),
+      'team_count', (
+        select count(distinct level.team_id)
+        from public.team_levels as level
+        join public.teams as team on team.id = level.team_id
+        where level.checkpoint_template_id = checkpoint.id
+          and not team.is_disqualified
+      )
+    ) order by checkpoint.location_name)
+    from public.checkpoint_templates as checkpoint
+    where checkpoint.is_active = true
+      and checkpoint.is_start = false
   ), '[]'::jsonb);
 end;
 $list_route_codes$;
 
-create or replace function public.admin_update_route_code(
-  p_team_id uuid,
-  p_level_number integer,
+drop function if exists public.admin_update_route_code(uuid, integer, text);
+drop function if exists public.admin_update_location_code(uuid, text);
+
+create or replace function public.admin_update_location_code(
+  p_checkpoint_id uuid,
   p_physical_code text
 )
 returns jsonb
 language plpgsql security definer
 set search_path = public, extensions
-as $update_route_code$
+as $update_location_code$
 declare
   v_code text := upper(trim(coalesce(p_physical_code, '')));
-  v_level_id uuid;
-  v_team_name text;
   v_location_name text;
 begin
   if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
@@ -529,43 +563,55 @@ begin
     raise exception 'Access code must be 3–32 characters using only letters, numbers, or hyphens';
   end if;
 
-  select l.id, t.team_name, l.location_name
-    into v_level_id, v_team_name, v_location_name
-  from public.team_levels l
-  join public.teams t on t.id = l.team_id
-  where t.id = p_team_id
-    and l.level_number = p_level_number
-    and t.started_at is null
-    and not t.is_disqualified
-  for update of l, t;
+  select location_name into v_location_name
+  from public.checkpoint_templates
+  where id = p_checkpoint_id
+    and is_active = true
+    and is_start = false
+  for update;
 
   if not found then
-    raise exception 'This route can only be edited before the team starts the hunt';
+    raise exception 'Destination location not found or inactive';
   end if;
 
   if exists (
-    select 1 from public.team_levels other_level
-    where other_level.id <> v_level_id
-      and upper(trim(coalesce(other_level.answer_code, ''))) = v_code
+    select 1
+    from public.checkpoint_templates as other_checkpoint
+    where other_checkpoint.id <> p_checkpoint_id
+      and other_checkpoint.is_start = false
+      and upper(trim(coalesce(other_checkpoint.answer_code, ''))) = v_code
   ) then
-    raise exception 'That access code is already assigned to another checkpoint. Choose a different code.';
+    raise exception 'That access code is already assigned to another location. Choose a different code.';
   end if;
+
+  if exists (
+    select 1
+    from public.team_levels as level
+    join public.teams as team on team.id = level.team_id
+    where level.checkpoint_template_id = p_checkpoint_id
+      and team.started_at is not null
+  ) then
+    raise exception 'This location code is locked because at least one team has already started the hunt';
+  end if;
+
+  update public.checkpoint_templates
+  set answer_code = v_code,
+      answer_hash = encode(digest(v_code, 'sha256'), 'hex')
+  where id = p_checkpoint_id;
 
   update public.team_levels
   set answer_code = v_code,
       answer_hash = encode(digest(v_code, 'sha256'), 'hex')
-  where id = v_level_id;
+  where checkpoint_template_id = p_checkpoint_id;
 
   return jsonb_build_object(
     'ok', true,
-    'team_id', p_team_id,
-    'team_name', v_team_name,
-    'level_number', p_level_number,
+    'checkpoint_id', p_checkpoint_id,
     'location_name', v_location_name,
     'physical_code', v_code
   );
 end;
-$update_route_code$;
+$update_location_code$;
 
 create or replace function public.admin_generate_routes(p_levels_per_team integer default 5)
 returns jsonb
