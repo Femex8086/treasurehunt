@@ -1,6 +1,6 @@
 # DIGITAL IQ 2026 — Treasure Hunt
 
-A mobile-friendly, website-controlled **physical campus treasure hunt** for Computer Literacy Day. Teams solve riddles on the website, travel to the real campus location, find the physical code placed there for their team, and submit that code to unlock the next checkpoint.
+A mobile-friendly, website-controlled **physical campus treasure hunt** for Computer Literacy Day. Teams start at Canteen, solve a riddle on the website, travel to the real campus destination, find the physical code placed there for their team, and submit that code to unlock the next riddle.
 
 Canteen is the fixed physical starting point. Add at least five additional campus destinations before generating five riddle-and-code tasks per team.
 
@@ -121,7 +121,7 @@ Cloudflare Workers build variables are distinct from Worker runtime variables. T
 
 - Test the full flow with at least two test teams before importing the final registration list.
 - Generate routes only after checkpoints are final. Generating routes again replaces routes for teams that have **not started**; teams already started keep their current route.
-- Keep route/code CSV files private. The route export contains the physical codes that students must discover. Since Registration ID is used as the team login credential, share it only with that team.
+- Keep route/code CSV files private. The route export contains the physical codes that students must discover. Each member's own Registration ID opens the shared team session, so each student should keep their ID private.
 - Place code slips only in safe, permitted campus areas. Do not use electrical rooms, rooftops, restricted areas, or locations that require students to climb or disturb classes.
 - The current session lifetime is 24 hours. Change the interval in the `team_login` SQL function if your event needs a longer window.
 - The route generator randomizes routes per team. With a limited number of campus checkpoints, two teams can occasionally receive the same order by chance; each team still receives different physical codes.
