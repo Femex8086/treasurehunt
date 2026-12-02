@@ -75,13 +75,15 @@ The SQL creates the tables, RLS policies, Registration-ID login/session function
 
 4. **Set the campus locations.** The SQL seeds **Canteen** as the fixed starting point. Keep it marked as Start, then add at least five other active destination locations such as Library, Computer Lab, Department Area, Auditorium, or other safe campus locations. Canteen is not one of the riddle tasks and does not need a hidden code slip.
 
-5. **Generate routes.** In Admin → Overview or Checkpoints, select Generate routes. Each eligible team receives five shuffled destination tasks. The team starts physically at Canteen; its first riddle is shown when the team presses Start. The downloaded private route/code CSV includes each destination, clue, and that team's unique physical code for the location. Canteen itself is not in this code sheet.
+5. **Generate routes.** In Admin → Overview or Checkpoints, select Generate routes. Each eligible team receives five shuffled destination tasks. The team starts physically at Canteen; its first riddle is shown when the team presses Start. Each destination receives a unique physical code for that team. Canteen itself is not in the code sheet.
 
-6. **Prepare physical code slips.** Print or write the generated codes and place each code at the matching location for the matching team. Since codes are team-specific, label slips clearly (for example, team name + code). Do not publish the downloaded code sheet or put answer codes in the clue text.
+6. **Edit and download access codes.** Open Admin → Access codes. Every team/destination row has an editable code field. Change any generated code and select **Save code**. Codes must be 3–32 characters using letters, numbers, or hyphens, and duplicates are rejected. Select **Download final CSV** only after saving all edits. Access codes can be edited only until that team starts the hunt.
+
+7. **Prepare physical code slips.** Print the final downloaded codes and place each code at the matching location for the matching team. Since codes are team-specific, label slips clearly (for example, team name + code). Keep the final code sheet private and do not put answer codes in the clue text.
 
 7. **Enable the game.** In Admin → Game controls, enable Treasure Hunt when the organisers are ready. Either member signs in with their own existing Registration ID; teams can start only after the game is enabled.
 
-8. **Monitor the event.** Admin → Overview and Teams show each team's status, current level, total elapsed time, and per-level duration. The student roster shows imported students and whether they have been assigned to a team. Admin → Leaderboard shows the full roster and level timings. The student-facing leaderboard shows only completed, non-disqualified teams, ordered by lowest total time.
+9. **Monitor the event.** Admin → Overview and Teams show each team's status, current level, total elapsed time, and per-level duration. The student roster shows imported students and whether they have been assigned to a team. Admin → Leaderboard shows the full roster and level timings. The student-facing leaderboard shows only completed, non-disqualified teams, ordered by lowest total time.
 
 ## Game behaviour
 
