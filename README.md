@@ -2,7 +2,7 @@
 
 A mobile-friendly, website-controlled **physical campus treasure hunt** for Computer Literacy Day. Teams solve riddles on the website, travel to the real campus location, find the physical code placed there for their team, and submit that code to unlock the next checkpoint.
 
-The repository starts with a Canteen checkpoint. Add at least four more campus locations before generating five-level routes.
+Canteen is the fixed physical starting point. Add at least five additional campus destinations before generating five riddle-and-code tasks per team.
 
 ## Stack
 
@@ -73,9 +73,9 @@ The SQL creates the tables, RLS policies, Registration-ID login/session function
 
 3. **Student login.** Either member can enter their own existing Computer Literacy Day Registration ID on the student page. Both IDs open the same team session; no separate team code or generated access code is created.
 
-4. **Add campus checkpoints.** In Admin → Checkpoints, add at least five active locations. The SQL seeds **Canteen** as the starting point. Keep Canteen marked as Start. Add places such as Library, Computer Lab, Department Area, Auditorium, or other safe campus locations.
+4. **Set the campus locations.** The SQL seeds **Canteen** as the fixed starting point. Keep it marked as Start, then add at least five other active destination locations such as Library, Computer Lab, Department Area, Auditorium, or other safe campus locations. Canteen is not one of the riddle tasks and does not need a hidden code slip.
 
-5. **Generate routes.** In Admin → Overview or Checkpoints, select Generate routes. Each eligible team receives a five-level route with Canteen first and the remaining locations shuffled. The downloaded route/code CSV includes the team, level, location, clue, and a unique physical code for that team at that location.
+5. **Generate routes.** In Admin → Overview or Checkpoints, select Generate routes. Each eligible team receives five shuffled destination tasks. The team starts physically at Canteen; its first riddle is shown when the team presses Start. The downloaded private route/code CSV includes each destination, clue, and that team's unique physical code for the location. Canteen itself is not in this code sheet.
 
 6. **Prepare physical code slips.** Print or write the generated codes and place each code at the matching location for the matching team. Since codes are team-specific, label slips clearly (for example, team name + code). Do not publish the downloaded code sheet or put answer codes in the clue text.
 
@@ -85,9 +85,9 @@ The SQL creates the tables, RLS policies, Registration-ID login/session function
 
 ## Game behaviour
 
-- Canteen is Level 01 for every team; later checkpoints are randomized per team.
-- Each student signs in with their own existing Registration ID; either of the two member IDs opens the shared team session. No separate team login code is generated. Every generated team/checkpoint has its own physical answer code.
-- The student browser stores only an opaque session token. The database stores a hash of that token. The Registration ID is checked server-side against the imported team roster.
+- Canteen is the shared physical starting point, not a scored task level. After pressing Start at Canteen, each team receives a riddle leading to its first randomized campus destination.
+- Students sign in with their own existing Registration ID; either of the two member IDs opens the shared team session. No separate team login code is generated. At each destination, the team finds its location-specific physical code and enters it to unlock the next riddle.
+- The student browser stores only an opaque session token. The database stores a hash of that token. The Registration ID is checked server-side against the imported student roster and its team assignment.
 - Starting the hunt is one-time. Refreshing, closing the browser, or signing back in restores the server-side current checkpoint.
 - Previous checkpoints are not replayable: submissions are validated only against the team's current level on the server.
 - Each level's timer begins when the previous level is accepted. The database stores the duration for that level; team total time runs from first Start to final completion.
