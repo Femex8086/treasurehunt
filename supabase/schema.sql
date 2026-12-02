@@ -835,11 +835,11 @@ grant execute on function public.team_start(text) to anon, authenticated;
 grant execute on function public.team_submit_answer(text, text) to anon, authenticated;
 grant execute on function public.public_leaderboard() to anon, authenticated;
 
--- Seed the opening checkpoint. Add the remaining campus locations in the admin panel.
+-- Seed Canteen as the physical start only. Add five or more destination riddles in the admin panel.
 insert into public.checkpoint_templates (location_name, clue_text, is_start, is_active)
 values (
   'Canteen',
-  'I sit between two deadlines, yet I am not part of any timetable. I trade coins for fuel, turn short intervals into long conversations, and send the campus back to its next chapter. Find the place that serves a pause without teaching a lesson.',
+  'Starting point only. Teams begin the hunt here; the first riddle leads to their first assigned campus destination. No answer code is required at Canteen.',
   true,
   true
 )
