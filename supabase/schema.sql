@@ -44,7 +44,8 @@ with chosen_canteen as (
   limit 1
 )
 update public.checkpoint_templates as checkpoint
-set is_start = true,
+set location_name = 'Canteen',
+    is_start = true,
     is_active = true
 from chosen_canteen
 where checkpoint.id = chosen_canteen.id;
