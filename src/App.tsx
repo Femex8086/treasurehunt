@@ -282,7 +282,9 @@ function App() {
       setTeamState(state);
       showNotice("success", "Hunt started. Your progress is saved automatically.");
     } catch (error) {
-      showNotice("error", error instanceof Error ? error.message : "Could not start the hunt.");
+      // Supabase/PostgREST errors are structured objects, not always Error instances.
+      // Show the server message so organisers can identify why a start was rejected.
+      showNotice("error", readErrorMessage(error));
     } finally { setBusy(false); }
   };
 
