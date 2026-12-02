@@ -428,6 +428,10 @@ function App() {
     if (!routeCodes.length) return showNotice("error", "Generate routes before downloading access codes.");
     const missing = routeCodes.filter((route) => !(route.physical_code || "").trim());
     if (missing.length) return showNotice("error", `Save an access code for all destination rows first (${missing.length} missing).`);
+    const unsaved = routeCodes.filter((route) =>
+      (codeDrafts[route.id] ?? route.physical_code ?? "").trim().toUpperCase() !== (route.physical_code || "").trim().toUpperCase()
+    );
+    if (unsaved.length) return showNotice("error", `Save your ${unsaved.length} edited code(s) before downloading the CSV.`);
     downloadCSV(routeCodes.map((route) => ({
       team_name: route.team_name,
       level_number: route.level_number,
