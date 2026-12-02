@@ -26,18 +26,28 @@ create table if not exists public.checkpoint_templates (
   is_active boolean not null default true,
   created_at timestamptz not null default now()
 );
--- Rebuild the start-only index safely on projects that already have this index.
--- Existing campus destinations stay in the table; Canteen is the only start.
+-- Rebuild the start-only index safely on existing projects.
+-- Preserve all locations, but select exactly one Canteen row as the start.
 drop index if exists public.checkpoint_one_start_idx;
 
 update public.checkpoint_templates
 set is_start = false
 where is_start is distinct from false;
 
-update public.checkpoint_templates
+with chosen_canteen as (
+  select id
+  from public.checkpoint_templates
+  where lower(trim(location_name)) = 'canteen'
+  order by case when location_name = 'Canteen' then 0 else 1 end,
+           created_at asc,
+           id asc
+  limit 1
+)
+update public.checkpoint_templates as checkpoint
 set is_start = true,
     is_active = true
-where lower(trim(location_name)) = 'canteen';
+from chosen_canteen
+where checkpoint.id = chosen_canteen.id;
 
 create unique index checkpoint_one_start_idx
   on public.checkpoint_templates ((is_start))
