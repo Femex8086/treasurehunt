@@ -1,6 +1,6 @@
 # DIGITAL IQ 2026 — Treasure Hunt
 
-A mobile-friendly, website-controlled **physical campus treasure hunt** for Computer Literacy Day. Teams start at Canteen, solve a riddle on the website, travel to the real campus destination, find the physical code placed there for their team, and submit that code to unlock the next riddle.
+A mobile-friendly, website-controlled **physical campus treasure hunt** for Computer Literacy Day. Teams start at Canteen, solve a riddle on the website, travel to the real campus destination, find the one shared physical code placed at that location, and submit that code to unlock the next riddle.
 
 Canteen is the fixed physical starting point. Add at least five additional campus destinations before generating five riddle-and-code tasks per team.
 
@@ -75,11 +75,11 @@ The SQL creates the tables, RLS policies, Registration-ID login/session function
 
 4. **Set the campus locations.** The SQL seeds **Canteen** as the fixed starting point. Keep it marked as Start, then add at least five other active destination locations such as Library, Computer Lab, Department Area, Auditorium, or other safe campus locations. Canteen is not one of the riddle tasks and does not need a hidden code slip.
 
-5. **Generate routes.** In Admin → Overview or Checkpoints, select Generate routes. Each eligible team receives five shuffled destination tasks. The team starts physically at Canteen; its first riddle is shown when the team presses Start. Each destination receives a unique physical code for that team. Canteen itself is not in the code sheet.
+5. **Generate routes.** In Admin → Overview or Checkpoints, select Generate routes. Each eligible team receives five shuffled destination tasks. The team starts physically at Canteen; its first riddle is shown when the team presses Start. Each destination location receives exactly one shared physical code, reused by every team that visits it. Teams still receive different randomized destination orders and riddle sequences. Canteen itself is not in the code sheet.
 
-6. **Edit and download access codes.** Open Admin → Access codes. Every team/destination row has an editable code field. Change any generated code and select **Save code**. Codes must be 3–32 characters using letters, numbers, or hyphens, and duplicates are rejected. Select **Download final CSV** only after saving all edits. Access codes can be edited only until that team starts the hunt.
+6. **Edit and download access codes.** Open Admin → Access codes. Every destination location appears once with one editable shared code. Change a location's code and select **Save code**; all team routes for that location update together. Codes must be 3–32 characters using letters, numbers, or hyphens, and duplicate codes across locations are rejected. Select **Download final CSV** only after saving all edits. A location's code locks once any team has started the hunt.
 
-7. **Prepare physical code slips.** Print the final downloaded codes and place each code at the matching location for the matching team. Since codes are team-specific, label slips clearly (for example, team name + code). Keep the final code sheet private and do not put answer codes in the clue text.
+7. **Prepare physical code slips.** Print the final downloaded CSV and place exactly one code slip at each destination location. All teams visiting that location use the same code. Keep the final code sheet private and do not put answer codes in the clue text.
 
 8. **Enable the game.** In Admin → Game controls, enable Treasure Hunt when the organisers are ready. Either member signs in with their own existing Registration ID; teams can start only after the game is enabled.
 
@@ -88,7 +88,7 @@ The SQL creates the tables, RLS policies, Registration-ID login/session function
 ## Game behaviour
 
 - Canteen is the shared physical starting point, not a scored task level. After pressing Start at Canteen, each team receives a riddle leading to its first randomized campus destination.
-- Students sign in with their own existing Registration ID; either of the two member IDs opens the shared team session. No separate team login code is generated. At each destination, the team finds its location-specific physical code and enters it to unlock the next riddle.
+- Students sign in with their own existing Registration ID; either of the two member IDs opens the shared team session. No separate team login code is generated. At each destination, all teams use that location's one shared physical code to unlock their own next riddle. The order of destinations and riddle sequence can differ by team.
 - The student browser stores only an opaque session token. The database stores a hash of that token. The Registration ID is checked server-side against the imported student roster and its team assignment.
 - Starting the hunt is one-time. Refreshing, closing the browser, or signing back in restores the server-side current checkpoint.
 - Previous checkpoints are not replayable: submissions are validated only against the team's current level on the server.
@@ -123,7 +123,7 @@ Cloudflare Workers build variables are distinct from Worker runtime variables. T
 
 - Test the full flow with at least two test teams before importing the final registration list.
 - Generate routes only after checkpoints are final. Generating routes again replaces routes for teams that have **not started**; teams already started keep their current route.
-- Keep route/code CSV files private. The route export contains the physical codes that students must discover. Each member's own Registration ID opens the shared team session, so each student should keep their ID private.
+- Keep the location-code CSV private. It contains one shared physical code per destination. Each member's own Registration ID opens the shared team session, so each student should keep their ID private.
 - Place code slips only in safe, permitted campus areas. Do not use electrical rooms, rooftops, restricted areas, or locations that require students to climb or disturb classes.
 - The current session lifetime is 24 hours. Change the interval in the `team_login` SQL function if your event needs a longer window.
 - The route generator randomizes routes per team. With a limited number of campus checkpoints, two teams can occasionally receive the same order by chance; each team still receives different physical codes.
