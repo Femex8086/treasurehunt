@@ -166,6 +166,7 @@ function App() {
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
   const [routeCodes, setRouteCodes] = useState<RouteCodeRow[]>([]);
   const [codeDrafts, setCodeDrafts] = useState<Record<string, string>>({});
+  const [routeCodeLoadError, setRouteCodeLoadError] = useState("");
   const [gameEnabled, setGameEnabled] = useState(false);
   const [leaderboardPublished, setLeaderboardPublished] = useState(true);
   const [checkpointName, setCheckpointName] = useState("");
@@ -194,19 +195,26 @@ function App() {
   };
 
   const refreshAdminData = async () => {
-    const [teamData, studentData, checkpointData, routeCodeData, settings] = await Promise.all([
+    const [teamData, studentData, checkpointData, settings] = await Promise.all([
       rpc<TeamRow[]>("admin_list_teams"),
       rpc<StudentRow[]>("admin_list_students"),
       rpc<Checkpoint[]>("admin_list_checkpoints"),
-      rpc<RouteCodeRow[]>("admin_list_route_codes"),
       rpc<{ game_enabled?: boolean; leaderboard_published?: boolean }>("admin_get_settings"),
     ]);
     setTeams(Array.isArray(teamData) ? teamData : []);
     setStudents(Array.isArray(studentData) ? studentData : []);
     setCheckpoints(Array.isArray(checkpointData) ? checkpointData : []);
-    const nextRouteCodes = Array.isArray(routeCodeData) ? routeCodeData : [];
-    setRouteCodes(nextRouteCodes);
-    setCodeDrafts(Object.fromEntries(nextRouteCodes.map((route) => [route.id, route.physical_code || ""])));
+    try {
+      const routeCodeData = await rpc<RouteCodeRow[]>("admin_list_route_codes");
+      const nextRouteCodes = Array.isArray(routeCodeData) ? routeCodeData : [];
+      setRouteCodes(nextRouteCodes);
+      setCodeDrafts(Object.fromEntries(nextRouteCodes.map((route) => [route.id, route.physical_code || ""])));
+      setRouteCodeLoadError("");
+    } catch (error) {
+      setRouteCodes([]);
+      setCodeDrafts({});
+      setRouteCodeLoadError(readErrorMessage(error));
+    }
     setGameEnabled(Boolean(settings?.game_enabled));
     setLeaderboardPublished(settings?.leaderboard_published !== false);
     await refreshLeaderboard();
@@ -721,7 +729,9 @@ function App() {
                       <button className="secondary-button" onClick={downloadRouteCodes} disabled={!routeCodes.length}><Download size={14} /> DOWNLOAD FINAL CSV</button>
                       <button className="mini-button" onClick={() => void refreshAdminData()} disabled={busy}><RefreshCw size={13} /> REFRESH</button>
                     </div>
-                    {routeCodes.length ? (
+                    {routeCodeLoadError ? (
+                      <div className="warning-note"><ShieldCheck size={16} /><span>Apply the latest supabase/schema.sql in Supabase SQL Editor to activate code editing. Details: {routeCodeLoadError}</span></div>
+                    ) : routeCodes.length ? (
                       <div className="route-code-list">
                         {routeCodes.map((route) => (
                           <div className="route-code-card" key={route.id}>
