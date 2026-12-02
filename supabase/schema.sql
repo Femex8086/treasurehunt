@@ -621,8 +621,8 @@ begin
       select * into v_point from public.checkpoint_templates where id = v_point_id;
       v_level := v_level + 1;
       v_code := upper(encode(gen_random_bytes(4), 'hex'));
-      insert into public.team_levels (team_id, checkpoint_template_id, level_number, location_name, clue_text, answer_hash)
-      values (v_team.id, v_point.id, v_level, v_point.location_name, v_point.clue_text,
+      insert into public.team_levels (team_id, checkpoint_template_id, level_number, location_name, clue_text, answer_code, answer_hash)
+      values (v_team.id, v_point.id, v_level, v_point.location_name, v_point.clue_text, v_code,
         encode(digest(v_code, 'sha256'), 'hex'));
       v_result := v_result || jsonb_build_array(jsonb_build_object(
         'team_name', v_team.team_name, 'team_id', v_team.id, 'level_number', v_level,
@@ -896,6 +896,8 @@ revoke all on function public.admin_import_teams(jsonb) from public, anon;
 revoke all on function public.admin_import_students(jsonb) from public, anon;
 revoke all on function public.admin_list_students() from public, anon;
 revoke all on function public.admin_create_team_from_students(text[], text) from public, anon;
+revoke all on function public.admin_list_route_codes() from public, anon;
+revoke all on function public.admin_update_route_code(uuid, integer, text) from public, anon;
 revoke all on function public.admin_generate_routes(integer) from public, anon;
 revoke all on function public.admin_list_teams() from public, anon;
 revoke all on function public.team_get_state(text) from public;
@@ -912,6 +914,8 @@ grant execute on function public.admin_import_teams(jsonb) to authenticated;
 grant execute on function public.admin_import_students(jsonb) to authenticated;
 grant execute on function public.admin_list_students() to authenticated;
 grant execute on function public.admin_create_team_from_students(text[], text) to authenticated;
+grant execute on function public.admin_list_route_codes() to authenticated;
+grant execute on function public.admin_update_route_code(uuid, integer, text) to authenticated;
 grant execute on function public.admin_generate_routes(integer) to authenticated;
 grant execute on function public.admin_list_teams() to authenticated;
 grant execute on function public.team_get_state(text) to anon, authenticated;
