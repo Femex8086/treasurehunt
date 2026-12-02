@@ -49,12 +49,10 @@ type TeamRow = {
 type Checkpoint = { id?: string; location_name: string; clue_text: string; is_start?: boolean; is_active?: boolean };
 type RouteCodeRow = {
   id: string;
-  team_id: string;
-  team_name: string;
-  level_number: number;
   location_name: string;
   clue_text: string;
   physical_code: string;
+  team_count: number;
 };
 type StudentRow = {
   registration_id: string;
@@ -419,14 +417,13 @@ function App() {
     }
     setBusy(true);
     try {
-      await rpc("admin_update_route_code", {
-        p_team_id: route.team_id,
-        p_level_number: route.level_number,
+      await rpc("admin_update_location_code", {
+        p_checkpoint_id: route.id,
         p_physical_code: physicalCode,
       });
       setRouteCodes((current) => current.map((item) => item.id === route.id ? { ...item, physical_code: physicalCode } : item));
       setCodeDrafts((current) => ({ ...current, [route.id]: physicalCode }));
-      showNotice("success", `Code saved for ${route.team_name} · ${route.location_name}.`);
+      showNotice("success", `One shared code saved for ${route.location_name}. All teams visiting this location use it.`);
     } catch (error) {
       showNotice("error", error instanceof Error ? error.message : "Could not save access code.");
     } finally { setBusy(false); }
@@ -441,13 +438,12 @@ function App() {
     );
     if (unsaved.length) return showNotice("error", `Save your ${unsaved.length} edited code(s) before downloading the CSV.`);
     downloadCSV(routeCodes.map((route) => ({
-      team_name: route.team_name,
-      level_number: route.level_number,
       location_name: route.location_name,
       clue_text: route.clue_text,
       physical_code: route.physical_code,
-    })), "digital-iq-route-and-physical-codes.csv");
-    showNotice("success", "Final route and physical-code CSV downloaded.");
+      teams_assigned: route.team_count,
+    })), "digital-iq-location-access-codes.csv");
+    showNotice("success", "One-code-per-location CSV downloaded. Each location appears only once.");
   };
 
   const addCheckpoint = async (event: FormEvent) => {
@@ -723,9 +719,9 @@ function App() {
                       <div><span className="section-kicker">PHYSICAL CHECKPOINT CODES</span><h2>Edit generated access codes</h2></div>
                       <KeyRound size={20} />
                     </div>
-                    <p>Codes are generated automatically for each team's destination. Change any code here before printing and placing it at the campus location. Canteen has no code.</p>
+                    <p>Each campus location has exactly one physical code shared by every team that visits it. Teams still receive different randomized riddle routes. Edit the location code once here; all team routes update together. Canteen has no code.</p>
                     <div className="route-code-toolbar">
-                      <span className="count-pill">{routeCodes.length} destination codes</span>
+                      <span className="count-pill">{routeCodes.length} shared location codes</span>
                       <button className="secondary-button" onClick={downloadRouteCodes} disabled={!routeCodes.length}><Download size={14} /> DOWNLOAD FINAL CSV</button>
                       <button className="mini-button" onClick={() => void refreshAdminData()} disabled={busy}><RefreshCw size={13} /> REFRESH</button>
                     </div>
@@ -736,7 +732,7 @@ function App() {
                         {routeCodes.map((route) => (
                           <div className="route-code-card" key={route.id}>
                             <div className="route-code-info">
-                              <div className="route-code-meta"><span>{route.team_name} · TASK {route.level_number}</span><b>{route.location_name}</b></div>
+                              <div className="route-code-meta"><span>ONE PHYSICAL CODE · {route.team_count} TEAM(S) ASSIGNED</span><b>{route.location_name}</b></div>
                               <p>{route.clue_text}</p>
                             </div>
                             <div className="route-code-editor">
@@ -761,9 +757,9 @@ function App() {
                         ))}
                       </div>
                     ) : (
-                      <div className="empty-small">No editable routes are ready. Generate routes after creating a team. Codes are editable only until that team starts the hunt.</div>
+                      <div className="empty-small">No destination codes are ready. Add campus locations and generate routes. Each location will appear once here.</div>
                     )}
-                    <div className="warning-note"><ShieldCheck size={16} /><span>Save your edits, then download the final CSV. Print and place each team's code only at its assigned destination. Code editing locks automatically once that team starts the hunt.</span></div>
+                    <div className="warning-note"><ShieldCheck size={16} /><span>Save your edits, then download the final CSV. Print only one code slip per location and place it there for every team. Teams can follow different routes but use the same code when they reach the same location. Editing locks once any team has started the hunt.</span></div>
                   </div>
                 )}
 
