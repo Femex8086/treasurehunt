@@ -81,7 +81,7 @@ The SQL creates the tables, RLS policies, Registration-ID login/session function
 
 7. **Prepare physical code slips.** Print the final downloaded codes and place each code at the matching location for the matching team. Since codes are team-specific, label slips clearly (for example, team name + code). Keep the final code sheet private and do not put answer codes in the clue text.
 
-7. **Enable the game.** In Admin → Game controls, enable Treasure Hunt when the organisers are ready. Either member signs in with their own existing Registration ID; teams can start only after the game is enabled.
+8. **Enable the game.** In Admin → Game controls, enable Treasure Hunt when the organisers are ready. Either member signs in with their own existing Registration ID; teams can start only after the game is enabled.
 
 9. **Monitor the event.** Admin → Overview and Teams show each team's status, current level, total elapsed time, and per-level duration. The student roster shows imported students and whether they have been assigned to a team. Admin → Leaderboard shows the full roster and level timings. The student-facing leaderboard shows only completed, non-disqualified teams, ordered by lowest total time.
 
