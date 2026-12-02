@@ -477,22 +477,29 @@ declare
   v_count integer;
 begin
   if not public.is_digital_iq_admin() then raise exception 'Administrator access required'; end if;
-  if p_levels_per_team < 2 or p_levels_per_team > 20 then raise exception 'Levels must be between 2 and 20'; end if;
+  if p_levels_per_team < 1 or p_levels_per_team > 20 then raise exception 'Tasks per team must be between 1 and 20'; end if;
 
+  -- Canteen is the fixed physical starting point, not a riddle/code task.
   select * into v_start from public.checkpoint_templates
   where is_active = true and is_start = true limit 1;
   if not found then raise exception 'Mark Canteen as the starting checkpoint before generating routes'; end if;
 
-  select count(*) into v_count from public.checkpoint_templates where is_active = true;
+  -- Require the requested number of destinations in addition to the Canteen start.
+  select count(*) into v_count from public.checkpoint_templates
+  where is_active = true and id <> v_start.id;
   if v_count < p_levels_per_team then
-    raise exception 'Add at least % active checkpoints, including Canteen', p_levels_per_team;
+    raise exception 'Add at least % active destination checkpoints in addition to Canteen', p_levels_per_team;
   end if;
 
-  for v_team in select * from public.teams where started_at is null and not is_disqualified order by created_at
+  for v_team in
+    select * from public.teams
+    where started_at is null and not is_disqualified
+    order by created_at
   loop
     delete from public.team_levels where team_id = v_team.id;
-    -- Try to give every team a route order not already assigned to another team.
-    -- With a finite number of checkpoints, the number of unique permutations is finite too.
+
+    -- Build a shuffled route using destinations only; Canteen is always the common start.
+    -- Try to give every team a different route order where enough permutations exist.
     v_attempts := 0;
     loop
       v_attempts := v_attempts + 1;
@@ -505,11 +512,11 @@ begin
           from public.checkpoint_templates
           where is_active = true and id <> v_start.id
           order by random()
-          limit (p_levels_per_team - 1)
+          limit p_levels_per_team
         ) picked
       ) candidate;
 
-      v_route_signature := v_start.id::text || ',' || array_to_string(v_route_ids, ',');
+      v_route_signature := array_to_string(v_route_ids, ',');
       exit when v_attempts >= 300 or not exists (
         select 1
         from (
@@ -522,17 +529,8 @@ begin
       );
     end loop;
 
-    v_level := 1;
-
-    v_code := upper(encode(gen_random_bytes(4), 'hex'));
-    insert into public.team_levels (team_id, checkpoint_template_id, level_number, location_name, clue_text, answer_hash)
-    values (v_team.id, v_start.id, v_level, v_start.location_name, v_start.clue_text,
-      encode(digest(v_code, 'sha256'), 'hex'));
-    v_result := v_result || jsonb_build_array(jsonb_build_object(
-      'team_name', v_team.team_name, 'team_id', v_team.id, 'level_number', v_level,
-      'location_name', v_start.location_name, 'clue_text', v_start.clue_text, 'physical_code', v_code
-    ));
-
+    -- Level 1 is the first destination clue shown while the team is at Canteen.
+    v_level := 0;
     foreach v_point_id in array v_route_ids
     loop
       select * into v_point from public.checkpoint_templates where id = v_point_id;
@@ -546,7 +544,10 @@ begin
         'location_name', v_point.location_name, 'clue_text', v_point.clue_text, 'physical_code', v_code
       ));
     end loop;
-    update public.teams set current_level = 0, total_levels = p_levels_per_team where id = v_team.id;
+
+    update public.teams
+    set current_level = 0, total_levels = p_levels_per_team
+    where id = v_team.id;
   end loop;
 
   return v_result;
@@ -585,7 +586,8 @@ begin
     'is_completed', v_team.completed_at is not null,
     'current_level', v_team.current_level,
     'total_levels', v_team.total_levels,
-    'location_name', case when v_team.started_at is not null and v_team.completed_at is null then v_level.location_name else null end,
+    -- Never reveal the physical destination name to students; the clue must lead them there.
+    'location_name', null,
     'clue_text', case when v_team.started_at is not null and v_team.completed_at is null then v_level.clue_text else null end,
     'started_at', v_team.started_at,
     'completed_at', v_team.completed_at,
