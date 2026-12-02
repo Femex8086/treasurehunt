@@ -400,10 +400,10 @@ function App() {
   const generateRoutes = async () => {
     setBusy(true);
     try {
-      const rows = await rpc<Array<Record<string, unknown>>>("admin_generate_routes", { p_levels_per_team: 5 });
+      await rpc<Array<Record<string, unknown>>>("admin_generate_routes", { p_levels_per_team: 5 });
       await refreshAdminData();
       setAdminTab("codes");
-      showNotice("success", `${Array.isArray(rows) ? rows.length : 0} destination code(s) generated. You can edit every code before downloading the final code sheet.`);
+      showNotice("success", "Team routes generated. One shared code per destination is ready to edit in this tab.");
     } catch (error) {
       showNotice("error", error instanceof Error ? error.message : "Could not generate routes.");
     } finally { setBusy(false); }
@@ -716,7 +716,7 @@ function App() {
                 {adminTab === "codes" && (
                   <div className="panel admin-card route-codes-panel">
                     <div className="panel-heading">
-                      <div><span className="section-kicker">PHYSICAL CHECKPOINT CODES</span><h2>Edit generated access codes</h2></div>
+                      <div><span className="section-kicker">PHYSICAL CHECKPOINT CODES</span><h2>Edit location access codes</h2></div>
                       <KeyRound size={20} />
                     </div>
                     <p>Each campus location has exactly one physical code shared by every team that visits it. Teams still receive different randomized riddle routes. Edit the location code once here; all team routes update together. Canteen has no code.</p>
