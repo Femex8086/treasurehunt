@@ -646,6 +646,32 @@ begin
     raise exception 'Add at least % active destination checkpoints in addition to Canteen', p_levels_per_team;
   end if;
 
+  -- Generate one shared physical code for each active destination, not one per team.
+  for v_point in
+    select * from public.checkpoint_templates
+    where is_active = true and is_start = false
+    order by location_name
+  loop
+    if nullif(trim(v_point.answer_code), '') is null then
+      loop
+        v_code := upper(encode(gen_random_bytes(4), 'hex'));
+        exit when not exists (
+          select 1 from public.checkpoint_templates as other_checkpoint
+          where other_checkpoint.id <> v_point.id
+            and upper(trim(coalesce(other_checkpoint.answer_code, ''))) = v_code
+        );
+      end loop;
+      update public.checkpoint_templates
+      set answer_code = v_code,
+          answer_hash = encode(digest(v_code, 'sha256'), 'hex')
+      where id = v_point.id;
+    elsif nullif(trim(v_point.answer_hash), '') is null then
+      update public.checkpoint_templates
+      set answer_hash = encode(digest(upper(trim(answer_code)), 'sha256'), 'hex')
+      where id = v_point.id;
+    end if;
+  end loop;
+
   for v_team in
     select * from public.teams
     where started_at is null and not is_disqualified
@@ -690,10 +716,13 @@ begin
     loop
       select * into v_point from public.checkpoint_templates where id = v_point_id;
       v_level := v_level + 1;
-      v_code := upper(encode(gen_random_bytes(4), 'hex'));
+      v_code := upper(trim(v_point.answer_code));
+      if nullif(v_code, '') is null then
+        raise exception 'The shared access code for % is missing. Generate routes again.', v_point.location_name;
+      end if;
       insert into public.team_levels (team_id, checkpoint_template_id, level_number, location_name, clue_text, answer_code, answer_hash)
       values (v_team.id, v_point.id, v_level, v_point.location_name, v_point.clue_text, v_code,
-        encode(digest(v_code, 'sha256'), 'hex'));
+        v_point.answer_hash);
       v_result := v_result || jsonb_build_array(jsonb_build_object(
         'team_name', v_team.team_name, 'team_id', v_team.id, 'level_number', v_level,
         'location_name', v_point.location_name, 'clue_text', v_point.clue_text, 'physical_code', v_code
