@@ -26,6 +26,17 @@ create table if not exists public.checkpoint_templates (
   is_active boolean not null default true,
   created_at timestamptz not null default now()
 );
+-- Normalize existing data before enforcing the single-start rule.
+-- Keep Canteen as the only start location; preserve every other checkpoint.
+update public.checkpoint_templates
+set is_start = false
+where is_start = true;
+
+update public.checkpoint_templates
+set is_start = true,
+    is_active = true
+where lower(trim(location_name)) = 'canteen';
+
 create unique index if not exists checkpoint_one_start_idx
   on public.checkpoint_templates ((is_start))
   where is_start = true;
